@@ -14190,48 +14190,29 @@ Misc.__mods[#Misc.__mods + 1] = function(SV)
         if ok and type(m) == "table" then PL.mod = m end
         return PL.mod
     end
-    local function plHide()
-        local m = PL.mod
-        if m then
-            for _, args in ipairs({ { false, true }, { false, false }, { false } }) do
-                pcall(function() m:TogglePlayerList(unpack(args)) end)
-                if not m.ListEnabled then break end
-            end
-            pcall(function() m.ListEnabled = false end)
-        end
-        -- plano B: esconde a GUI da lista direto
-        local pg = gui()
-        local g = pg and pg:FindFirstChild("PlayerList", true)
-        if g then
-            pcall(function()
-                if g:IsA("ScreenGui") then g.Enabled = false
-                elseif g:IsA("GuiObject") then g.Visible = false end
-            end)
-            PL.hiddenGui = g
-        end
+    -- em partida = personagem em Players.Survivors ou Players.Killers (lobby = Spectating)
+    local function inMatch()
+        local ch = lp.Character
+        local folder = ch and ch.Parent
+        return folder ~= nil and (folder.Name == "Survivors" or folder.Name == "Killers")
     end
-    local function plStop(hide)
-        if PL.conn then PL.conn:Disconnect() PL.conn = nil end
-        if hide then
-            plHide()
-            task.spawn(function()
-                for _ = 1, 4 do
-                    task.wait(0.4)
-                    if PL.conn then return end
-                    plHide()
-                end
-            end)
-        else
-            local g = PL.hiddenGui
-            if g and g.Parent then
-                pcall(function()
-                    if g:IsA("ScreenGui") then g.Enabled = true
-                    elseif g:IsA("GuiObject") then g.Visible = true end
-                end)
-            end
-            PL.hiddenGui = nil
+    local function lobbyNotice()
+        local msg = "Nao e possivel ativar no lobby, somente em partida"
+        pcall(function()
+            game:GetService("StarterGui"):SetCore("SendNotification",
+                { Title = "VisionX", Text = msg, Duration = 4 })
+        end)
+        return msg
+    end
+    local function plStop()
+        if not PL.conn then return end
+        PL.conn:Disconnect()
+        PL.conn = nil
+        local m = PL.mod
+        -- no lobby nao mexe na lista (quem controla la e o jogo)
+        if m and inMatch() then
+            task.spawn(function() pcall(function() m:TogglePlayerList(false, true) end) end)
         end
-        PL.orig = nil
     end
 
     -- ------------------------------------------------------- Fim de partida
@@ -14319,14 +14300,18 @@ Misc.__mods[#Misc.__mods + 1] = function(SV)
         return mu and mu:FindFirstChild("Sidebar")
     end
     local function sbStop()
-        if SB.conn then SB.conn:Disconnect() SB.conn = nil end
-        local f = SB.frame
-        if f and f.Parent and SB.orig ~= nil then
-            pcall(function() f.Visible = SB.orig end)
-        end
-        local m = SB.mod
-        if m then pcall(function() m:ToggleSidebarButtons(false) end) end
-        SB.frame, SB.orig = nil, nil
+        if not SB.conn then return end
+        SB.conn:Disconnect()
+        SB.conn = nil
+        -- no lobby a barra e do jogo: nao esconder
+        if not inMatch() then return end
+        local f = sbFrame()
+        if f then pcall(function() f.Visible = false end) end
+        -- em task separada: se o modulo do jogo travar, o botao continua respondendo
+        task.spawn(function()
+            local m = sbModule()
+            if m then pcall(function() m:ToggleSidebarButtons(false) end) end
+        end)
     end
 
     SV.register({
@@ -14461,22 +14446,25 @@ Misc.__mods[#Misc.__mods + 1] = function(SV)
             AlwaysShowPlayerList = {
                 start = function()
                     plStop()
+                    if not inMatch() then return false, lobbyNotice() end
                     local m = getPlayerList()
                     if not m then return false, "modulo PlayerList nao encontrado" end
-                    PL.orig = m.ListEnabled and true or false
                     PL.nextCheck = 0
                     PL.conn = RunService.Heartbeat:Connect(function()
                         if not on("AlwaysShowPlayerList") then return end
                         local now = os.clock()
                         if now < PL.nextCheck then return end
                         PL.nextCheck = now + 0.5
-                        pcall(function()
-                            if not m.ListEnabled then m:TogglePlayerList(true, true) end
+                        if not inMatch() then return end -- pausa no lobby
+                        task.spawn(function()
+                            pcall(function()
+                                if not m.ListEnabled then m:TogglePlayerList(true, true) end
+                            end)
                         end)
                     end)
                     return true
                 end,
-                stop = function() plStop(true) end,
+                stop = function() plStop() end,
             },
 
             AutoCloseEndScreen = {
@@ -14524,21 +14512,24 @@ Misc.__mods[#Misc.__mods + 1] = function(SV)
             EnableSidebar = {
                 start = function()
                     sbStop()
+                    if not inMatch() then return false, lobbyNotice() end
                     SB.nextCheck = 0
                     SB.conn = RunService.Heartbeat:Connect(function()
                         if not on("EnableSidebar") then return end
                         local now = os.clock()
                         if now < SB.nextCheck then return end
                         SB.nextCheck = now + 0.2
-                        pcall(function()
-                            local m = sbModule()
-                            if m then m:ToggleSidebarButtons(true) end
-                            local f = sbFrame()
-                            if f then
-                                if SB.frame ~= f then SB.frame, SB.orig = f, f.Visible end
-                                if f.Visible ~= true then f.Visible = true end
-                            end
-                        end)
+                        if not inMatch() then return end -- pausa no lobby
+                        local f = sbFrame()
+                        if f and f.Visible ~= true then f.Visible = true end
+                        if not SB.busy then
+                            SB.busy = true
+                            task.spawn(function()
+                                local m = sbModule()
+                                if m then pcall(function() m:ToggleSidebarButtons(true) end) end
+                                SB.busy = false
+                            end)
+                        end
                     end)
                     return true
                 end,
