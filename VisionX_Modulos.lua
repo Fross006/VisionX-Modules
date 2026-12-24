@@ -148,7 +148,7 @@ local S = {
     -- Elliot
     PizzaLowHP = false, PizzaMode = "Both", PizzaStrength = 60, PizzaLead = 0, PizzaSpeed = 80,
     -- Chance
-    ChanceMode = "Character", ChanceStrength = 25, ChanceTime = 0.6,
+    ChanceMode = "Character", ChanceStrength = 25, ChanceTime = 0.6, ChanceLead = 100,
     -- Shedletsky
     SlashMode = "Character", SlashStrength = 70, SlashLead = 0.2, SlashRange = 30,
     -- Guest 1337
@@ -1210,24 +1210,54 @@ do
         end)
         return ids
     end
+    local rotHum = nil -- humanoid com AutoRotate desligado durante a mira
+    local function giveRotation()
+        local h = rotHum
+        rotHum = nil
+        if h then pcall(function() h.AutoRotate = true end) end
+    end
     F.Chance = {
         start = function()
             local ids = collectIds()
             if next(ids) == nil then return false, "animacao AimGun nao encontrada" end
             Combat.onAnim("Chance", ids, function()
-                Combat.window("Chance", S.ChanceTime, function(dt)
+                -- alvo travado e velocidade suavizada durante toda a mira
+                local target, vel = nil, nil
+                local untilT = os.clock() + S.ChanceTime
+                Combat.addJob("Chance", function(dt)
                     local root = myRoot()
-                    if not root then return end
-                    local m, part = Combat.pick({ folder = "Killers", part = "Root", origin = root.Position, maxDist = 120 })
+                    if not root or os.clock() >= untilT then
+                        giveRotation()
+                        Combat.removeJob("Chance")
+                        return
+                    end
+                    local part = target and target.Parent and target.Parent:FindFirstChildOfClass("Humanoid") and target
+                    if not part then
+                        local _, p = Combat.pick({ folder = "Killers", part = "Root", origin = root.Position, maxDist = 120 })
+                        target, part, vel = p, p, nil
+                    end
                     if not part then return end
+                    -- velocidade de caminhada do alvo: nao salta com dash/teleporte/lag
+                    local hum = part.Parent:FindFirstChildOfClass("Humanoid")
+                    local raw = hum and hum.MoveDirection * hum.WalkSpeed or Vector3.zero
+                    raw = Vector3.new(raw.X, 0, raw.Z)
+                    vel = vel and vel:Lerp(raw, 1 - math.exp(-dt * 8)) or raw
                     local d = (part.Position - root.Position).Magnitude
-                    local point = part.Position + velOf(part) * (d * 0.0139)
+                    local t = math.min(d * 0.0139, 0.45) * (S.ChanceLead / 100)
+                    local point = part.Position + vel * t
+                    if S.ChanceMode ~= "Camera" and not rotHum then
+                        local mine = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
+                        if mine and mine.AutoRotate then
+                            rotHum = mine
+                            mine.AutoRotate = false
+                        end
+                    end
                     Combat.aim(S.ChanceMode, point, alphaS(S.ChanceStrength, dt), root)
                 end)
             end)
             return true
         end,
-        stop = function() Combat.offAnim("Chance") Combat.removeJob("Chance") end,
+        stop = function() Combat.offAnim("Chance") Combat.removeJob("Chance") giveRotation() end,
     }
 end
 
@@ -2245,6 +2275,7 @@ do
     addCycle(b, "Lock mode", "ChanceMode", { "Character", "Both" })
     addSlider(b, "Strength", "ChanceStrength", 5, 100, 1, "%")
     addSlider(b, "Lock duration", "ChanceTime", 0.2, 2, 0.05, " s")
+    addSlider(b, "Previsao", "ChanceLead", 0, 150, 5, "%")
 end
 
 -- Dusekkar
