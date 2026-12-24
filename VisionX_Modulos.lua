@@ -14239,18 +14239,43 @@ Misc.__mods[#Misc.__mods + 1] = function(SV)
                 o.Parent = parent
                 return o
             end
-            local accent = Color3.fromRGB(255, 36, 66)
+            -- cores seguem o tema do menu (natal = vermelho, original = roxo)
+            local natal = not (M.Theme and M.Theme.natal == false)
+            local accent = natal and Color3.fromRGB(255, 36, 66) or Color3.fromRGB(168, 85, 247)
             local sg = new("ScreenGui", { Name = "VisionXNotify", ResetOnSpawn = false, DisplayOrder = 1000 }, pg)
             local card = new("Frame", {
                 AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, 280, 1, -8), Size = UDim2.fromOffset(236, 48),
-                BackgroundColor3 = Color3.fromRGB(27, 6, 12), BorderSizePixel = 0,
+                BackgroundColor3 = natal and Color3.fromRGB(27, 6, 12) or Color3.fromRGB(18, 11, 30), BorderSizePixel = 0,
             }, sg)
             new("UICorner", { CornerRadius = UDim.new(0, 10) }, card)
             new("UIStroke", { Color = accent, Thickness = 1.2 }, card)
-            new("ImageLabel", {
+            local img = new("ImageLabel", {
                 Position = UDim2.fromOffset(9, 8), Size = UDim2.fromOffset(30, 30), BackgroundTransparency = 1,
-                Image = "rbxthumb://type=Asset&id=105683254844063&w=150&h=150", ScaleType = Enum.ScaleType.Fit,
+                ScaleType = Enum.ScaleType.Fit,
             }, card)
+            -- "!" de reserva enquanto a imagem nao carrega
+            local mark = new("TextLabel", {
+                Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "!",
+                Font = Enum.Font.GothamBlack, TextSize = 30, TextColor3 = Color3.new(1, 1, 1),
+            }, img)
+            task.spawn(function()
+                local id = "105683254844063"
+                local list = { "rbxassetid://" .. id, "rbxthumb://type=Asset&id=" .. id .. "&w=150&h=150" }
+                -- se o ID for de um decal, a textura real esta dentro dele
+                local okO, objs = pcall(function() return game:GetObjects("rbxassetid://" .. id) end)
+                if okO and objs and objs[1] and objs[1]:IsA("Decal") then
+                    table.insert(list, 1, objs[1].Texture)
+                end
+                for _, src in ipairs(list) do
+                    if not img.Parent then return end
+                    img.Image = src
+                    for _ = 1, 6 do
+                        task.wait(0.1)
+                        if img.IsLoaded then mark.Visible = false return end
+                    end
+                end
+                img.Image = ""
+            end)
             local function label(txt, y, size, font, color)
                 new("TextLabel", {
                     Position = UDim2.fromOffset(47, y), Size = UDim2.new(1, -54, 0, 14), BackgroundTransparency = 1,
@@ -14259,7 +14284,7 @@ Misc.__mods[#Misc.__mods + 1] = function(SV)
                 }, card)
             end
             label("Nao disponivel no lobby", 9, 11, Enum.Font.GothamBold, Color3.fromRGB(247, 242, 255))
-            label("Ative somente em partida", 24, 10, Enum.Font.GothamMedium, Color3.fromRGB(220, 160, 170))
+            label("Ative somente em partida", 24, 10, Enum.Font.GothamMedium, natal and Color3.fromRGB(220, 160, 170) or Color3.fromRGB(175, 165, 200))
             local line = new("Frame", {
                 Position = UDim2.new(0, 10, 1, -6), Size = UDim2.new(1, -20, 0, 3),
                 BackgroundColor3 = accent, BorderSizePixel = 0,
