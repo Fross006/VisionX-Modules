@@ -17669,6 +17669,43 @@ Misc.__buildUI()
         if not ok or type(json) ~= "string" then return nil, "codigo nao encontrado" end
         return json
     end
+    -- mesma config = mesmo codigo: lembra o ultimo de cada uma e confere no banco
+    function Share.same(a, b)
+        if type(a) ~= "table" or type(b) ~= "table" then return a == b end
+        for k, v in pairs(a) do
+            if not Share.same(v, b[k]) then return false end
+        end
+        for k in pairs(b) do
+            if a[k] == nil then return false end
+        end
+        return true
+    end
+    function Share.code(key, json)
+        local codes = {}
+        if canFile then
+            pcall(function()
+                if isfile(DIR .. "/codes.json") then codes = Http:JSONDecode(readfile(DIR .. "/codes.json")) end
+            end)
+        end
+        if type(codes) ~= "table" then codes = {} end
+        local last = codes[key]
+        if type(last) == "string" then
+            local remote = Share.download(last)
+            if remote then
+                local ok, equal = pcall(function()
+                    return Share.same(Http:JSONDecode(remote), Http:JSONDecode(json))
+                end)
+                if ok and equal then return last end
+            end
+        end
+        local code = Share.upload(json)
+        if code and canFile then
+            codes[key] = code
+            ensureDirs()
+            pcall(function() writefile(DIR .. "/codes.json", Http:JSONEncode(codes)) end)
+        end
+        return code
+    end
     -- copia TUDO do arquivo salvo (config selecionada ou em uso); sem arquivo, o estado atual
     function Share.content()
         local name = selected or active
@@ -17691,7 +17728,7 @@ Misc.__buildUI()
         if Share.URL ~= "" then
             busy = true
             say("gerando codigo...")
-            local ok, code = pcall(Share.upload, text)
+            local ok, code = pcall(Share.code, name or "*atual", text)
             busy = false
             if not ok or not code then say("nao consegui gerar o codigo") return end
             text = code
