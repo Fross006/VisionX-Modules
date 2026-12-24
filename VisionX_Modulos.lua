@@ -108,6 +108,25 @@ end
 ----------------------------------------------------------------
 -- Outras abas (conteudo nas proximas etapas)
 ----------------------------------------------------------------
+-- AnimationId/SoundId -> id numerico, memoizado.
+-- Antes cada frame refazia tostring(...):match("%d+") por animacao tocando (2 operacoes de string
+-- com alocacao); o resultado e sempre o mesmo para o mesmo id, entao so calculamos uma vez.
+do
+    local cache = {}
+    function VXAnimNum(raw)
+        if type(raw) ~= "string" then
+            if raw == nil then return nil end
+            return tostring(raw):match("%d+")
+        end
+        local v = cache[raw]
+        if v == nil then
+            v = raw:match("%d+") or false
+            cache[raw] = v
+        end
+        return v or nil
+    end
+end
+
 local Combat
 local Visuals
 local Survivor
@@ -266,12 +285,21 @@ Combat.alphaS = alphaS
 ----------------------------------------------------------------
 local trk = setmetatable({}, { __mode = "k" })
 
+local trkPf, trkFolders = nil, {}   -- pastas em cache; revalidadas por .Parent a cada frame
 local function trackStep()
     local now = os.clock()
-    local pf = workspace:FindFirstChild("Players")
-    if not pf then return end
+    local pf = trkPf
+    if not (pf and pf.Parent == workspace) then
+        pf = workspace:FindFirstChild("Players")
+        trkPf = pf
+        if not pf then return end
+    end
     for i = 1, #FOLDERS do
-        local f = pf:FindFirstChild(FOLDERS[i])
+        local f = trkFolders[i]
+        if not (f and f.Parent == pf) then
+            f = pf:FindFirstChild(FOLDERS[i])
+            trkFolders[i] = f
+        end
         if f then
             local kids = f:GetChildren()
             for j = 1, #kids do
@@ -381,6 +409,7 @@ local rayParams = RaycastParams.new()
 rayParams.FilterType = Enum.RaycastFilterType.Exclude
 rayParams.IgnoreWater = true
 pcall(function() rayParams.RespectCanCollide = true end)
+local visPf, visChar   -- ultimo filtro aplicado em rayParams (cache)
 
 function Combat.visible(part, origin)
     local c = camera()
@@ -389,10 +418,16 @@ function Combat.visible(part, origin)
     local dir = part.Position - origin
     if dir.Magnitude < 1 then return true end
     local pf = workspace:FindFirstChild("Players")
-    local filter = {}
-    if pf then filter[#filter + 1] = pf end
-    if lp.Character then filter[#filter + 1] = lp.Character end
-    rayParams.FilterDescendantsInstances = filter
+    local char = lp.Character
+    -- o filtro so muda quando a pasta Players ou o personagem mudam (respawn): antes uma tabela
+    -- nova e a propriedade FilterDescendantsInstances eram refeitas a CADA chamada (por candidato, por frame)
+    if pf ~= visPf or char ~= visChar then
+        visPf, visChar = pf, char
+        local filter = {}
+        if pf then filter[#filter + 1] = pf end
+        if char then filter[#filter + 1] = char end
+        rayParams.FilterDescendantsInstances = filter
+    end
     return workspace:Raycast(origin, dir, rayParams) == nil
 end
 
@@ -2816,7 +2851,7 @@ function SSim.step(ch, s, now, spos)
                 if nm:find("GolemShockwave", 1, true) or nm:find("Blooming", 1, true) then frozenTrack = true end
                 if tr.WeightCurrent > 0.45 then
                     if nm:lower():find("golem", 1, true) then golemTrack = true end
-                    local id = string.match(tostring(a.AnimationId), "%d+")
+                    local id = VXAnimNum(a.AnimationId)
                     if id then
                         if s.runIds[id] then animRun = true end
                         if s.sk8Id and id == s.sk8Id then skating = true end
@@ -3585,29 +3620,54 @@ local function tracerStep()
     if not cam then return end
     local vp = cam.ViewportSize
     local from = Vector2.new(vp.X / 2, vp.Y)
+    -- iguais para todas as linhas do frame: calculados uma vez (antes: por linha)
+    local maxDist = S.MaxDist
+    local unlimited = maxDist >= 1000
+    local thick = math.max(1, S.Thick)
+    local pos, posDone            -- myPos() so quando ha limite de distancia, e uma vez por frame
+    local colSurv, colKill
     for inst, e in pairs(entries) do
         if e.kind == "Survivor" or e.kind == "Killer" then
             if not e.line then
                 local ok, line = pcall(function() return Drawing.new("Line") end)
-                if ok then e.line = line end
+                if ok then
+                    e.line = line
+                    e.lnVis, e.lnFrom, e.lnTo, e.lnCol, e.lnTh = nil, nil, nil, nil, nil   -- linha nova: sem cache
+                end
             end
             local line = e.line
             if line then
                 local root = e.root
                 local show = false
                 if root and root.Parent then
-                    local p, onScreen = cam:WorldToViewportPoint(root.Position)
-                    local pos = myPos()
-                    local dist = pos and (root.Position - pos).Magnitude or 0
-                    if onScreen and p.Z > 0 and (S.MaxDist >= 1000 or dist <= S.MaxDist) then
-                        line.From = from
-                        line.To = Vector2.new(p.X, p.Y)
-                        line.Color = palColor(S[KIND[e.kind].colorKey])
-                        line.Thickness = math.max(1, S.Thick)
-                        show = true
+                    local rpos = root.Position
+                    local p, onScreen = cam:WorldToViewportPoint(rpos)
+                    if onScreen and p.Z > 0 then
+                        local inRange = true
+                        if not unlimited then
+                            if not posDone then pos, posDone = myPos(), true end
+                            inRange = (pos and (rpos - pos).Magnitude or 0) <= maxDist
+                        end
+                        if inRange then
+                            local col
+                            if e.kind == "Killer" then
+                                colKill = colKill or palColor(S[KIND.Killer.colorKey])
+                                col = colKill
+                            else
+                                colSurv = colSurv or palColor(S[KIND.Survivor.colorKey])
+                                col = colSurv
+                            end
+                            local to = Vector2.new(p.X, p.Y)
+                            -- Drawing guarda os valores: so escreve quando mudou
+                            if e.lnFrom ~= from then line.From = from; e.lnFrom = from end
+                            if e.lnTo ~= to then line.To = to; e.lnTo = to end
+                            if e.lnCol ~= col then line.Color = col; e.lnCol = col end
+                            if e.lnTh ~= thick then line.Thickness = thick; e.lnTh = thick end
+                            show = true
+                        end
                     end
                 end
-                line.Visible = show
+                if e.lnVis ~= show then line.Visible = show; e.lnVis = show end
             end
         end
     end
@@ -4119,7 +4179,7 @@ if not aC or not aC:IsA"BasePart"or not aD or aD.Health<=0
 or not aB:IsDescendantOf(workspace)then clearCat(aA);return end
 local aG,aH,aI
 for aJ,aK in ipairs(aE)do
-local aL=aK.Animation and tostring(aK.Animation.AnimationId):match"%d+"
+local aL=aK.Animation and VXAnimNum(aK.Animation.AnimationId)
 if aL and aK.IsPlaying and aK.WeightTarget>0 then
 if aA.StartIds[aL]then aG=aK end
 if aA.LoopIds[aL]then aH=aK end
@@ -4232,7 +4292,7 @@ if not aC or not aC:IsA"BasePart"or not aD or aD.Health<=0
 or not aB:IsDescendantOf(workspace)then clearExtra(aA);return end
 local aG,aH,aI,aJ=false
 for aK,aL in ipairs(aE)do
-local aM=aL.Animation and tostring(aL.Animation.AnimationId):match"%d+"
+local aM=aL.Animation and VXAnimNum(aL.Animation.AnimationId)
 if aM and aL.IsPlaying and aL.WeightTarget>0 then
 if aA.Ids[aM]then aH=aL end
 if aA.StartIds and aA.StartIds[aM]then aI=aL end
@@ -4510,7 +4570,7 @@ local aJ={}
 if aH and aF and aF:IsA"BasePart"and aG then
 for aK,aL in ipairs(aI)do
 local aM=aL.Animation
-local aN=aM and tostring(aM.AnimationId):match"%d+"
+local aN=aM and VXAnimNum(aM.AnimationId)
 if aN and aL.IsPlaying then
 for aO,aP in pairs(aD.Abilities)do
 
@@ -7184,7 +7244,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
         local c = COLORS[name] or COLORS.Vermelho
         return Color3.new(c[1], c[2], c[3])
     end
-    local function numId(s) return s and tostring(s):match("%d+") end
+    local function numId(s) return s and VXAnimNum(s) end
 
     -- ------------------------------------------------------------ dados / remote
     local function loadData()
@@ -15797,7 +15857,7 @@ Misc.__mods[#Misc.__mods + 1] = function(SV)
             if hum and hrp then
                 local role, track
                 for _, t in ipairs(hum:GetPlayingAnimationTracks()) do
-                    local id = t.Animation and tostring(t.Animation.AnimationId):match("%d+")
+                    local id = t.Animation and VXAnimNum(t.Animation.AnimationId)
                     if id and t.Length > 0 and (t.TimePosition / t.Length) < 0.75 then
                         if HX.killerAnims[id] then role, track = "killer", t break
                         elseif HX.survAnims[id] then role, track = "survivor", t break end
