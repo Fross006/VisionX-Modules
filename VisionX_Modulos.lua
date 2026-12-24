@@ -17640,8 +17640,8 @@ Misc.__buildUI()
     ------------------------------------------------------------ aba Compartilhar
     local codeBox
     -- codigo de 8 digitos: a config fica guardada num Firebase Realtime Database (seu).
-    -- cole o endereco do banco aqui; vazio = usa o codigo longo de antes
-    local Share = { URL = "" }
+    -- endereco do banco; vazio = usa o codigo longo de antes
+    local Share = { URL = "https://visionxcodes-default-rtdb.firebaseio.com" }
     function Share.request(method, code, body)
         local req = request or http_request or (syn and syn.request) or (http and http.request)
         if type(req) ~= "function" then return nil end
