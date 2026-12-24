@@ -14190,13 +14190,46 @@ Misc.__mods[#Misc.__mods + 1] = function(SV)
         if ok and type(m) == "table" then PL.mod = m end
         return PL.mod
     end
+    local function plHide()
+        local m = PL.mod
+        if m then
+            for _, args in ipairs({ { false, true }, { false, false }, { false } }) do
+                pcall(function() m:TogglePlayerList(unpack(args)) end)
+                if not m.ListEnabled then break end
+            end
+            pcall(function() m.ListEnabled = false end)
+        end
+        -- plano B: esconde a GUI da lista direto
+        local pg = gui()
+        local g = pg and pg:FindFirstChild("PlayerList", true)
+        if g then
+            pcall(function()
+                if g:IsA("ScreenGui") then g.Enabled = false
+                elseif g:IsA("GuiObject") then g.Visible = false end
+            end)
+            PL.hiddenGui = g
+        end
+    end
     local function plStop(hide)
         if PL.conn then PL.conn:Disconnect() PL.conn = nil end
-        local m = PL.mod
-        if m and hide then
-            pcall(function()
-                if m.ListEnabled then m:TogglePlayerList(false, true) end
+        if hide then
+            plHide()
+            task.spawn(function()
+                for _ = 1, 4 do
+                    task.wait(0.4)
+                    if PL.conn then return end
+                    plHide()
+                end
             end)
+        else
+            local g = PL.hiddenGui
+            if g and g.Parent then
+                pcall(function()
+                    if g:IsA("ScreenGui") then g.Enabled = true
+                    elseif g:IsA("GuiObject") then g.Visible = true end
+                end)
+            end
+            PL.hiddenGui = nil
         end
         PL.orig = nil
     end
