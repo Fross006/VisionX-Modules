@@ -14228,12 +14228,54 @@ Misc.__mods[#Misc.__mods + 1] = function(SV)
         return folder ~= nil and (folder.Name == "Survivors" or folder.Name == "Killers")
     end
     local function lobbyNotice()
-        local msg = "Nao e possivel ativar no lobby, somente em partida"
-        pcall(function()
-            game:GetService("StarterGui"):SetCore("SendNotification",
-                { Title = "VisionX", Text = msg, Duration = 4 })
+        local ok, e = pcall(function()
+            local pg = gui()
+            if not pg then return end
+            local old = pg:FindFirstChild("VisionXNotify")
+            if old then old:Destroy() end
+            local function new(class, props, parent)
+                local o = Instance.new(class)
+                for k, v in pairs(props) do o[k] = v end
+                o.Parent = parent
+                return o
+            end
+            local accent = Color3.fromRGB(255, 36, 66)
+            local sg = new("ScreenGui", { Name = "VisionXNotify", ResetOnSpawn = false, DisplayOrder = 1000 }, pg)
+            local card = new("Frame", {
+                AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, 280, 1, -8), Size = UDim2.fromOffset(236, 48),
+                BackgroundColor3 = Color3.fromRGB(27, 6, 12), BorderSizePixel = 0,
+            }, sg)
+            new("UICorner", { CornerRadius = UDim.new(0, 10) }, card)
+            new("UIStroke", { Color = accent, Thickness = 1.2 }, card)
+            new("ImageLabel", {
+                Position = UDim2.fromOffset(9, 8), Size = UDim2.fromOffset(30, 30), BackgroundTransparency = 1,
+                Image = "rbxthumb://type=Asset&id=105683254844063&w=150&h=150", ScaleType = Enum.ScaleType.Fit,
+            }, card)
+            local function label(txt, y, size, font, color)
+                new("TextLabel", {
+                    Position = UDim2.fromOffset(47, y), Size = UDim2.new(1, -54, 0, 14), BackgroundTransparency = 1,
+                    Text = txt, TextSize = size, Font = font, TextColor3 = color,
+                    TextXAlignment = Enum.TextXAlignment.Left,
+                }, card)
+            end
+            label("Nao disponivel no lobby", 9, 11, Enum.Font.GothamBold, Color3.fromRGB(247, 242, 255))
+            label("Ative somente em partida", 24, 10, Enum.Font.GothamMedium, Color3.fromRGB(220, 160, 170))
+            local line = new("Frame", {
+                Position = UDim2.new(0, 10, 1, -6), Size = UDim2.new(1, -20, 0, 3),
+                BackgroundColor3 = accent, BorderSizePixel = 0,
+            }, card)
+            new("UICorner", { CornerRadius = UDim.new(0, 2) }, line)
+            local shown = UDim2.new(1, -8, 1, -8)
+            local okT = pcall(function()
+                local tweens = game:GetService("TweenService")
+                tweens:Create(card, TweenInfo.new(0.25, Enum.EasingStyle.Quad), { Position = shown }):Play()
+                tweens:Create(line, TweenInfo.new(3, Enum.EasingStyle.Linear), { Size = UDim2.new(0, 0, 0, 3) }):Play()
+            end)
+            if not okT then card.Position = shown end
+            task.delay(3, function() sg:Destroy() end)
         end)
-        return msg
+        if not ok then warn("[VisionX Aviso] " .. tostring(e)) end
+        return "Nao e possivel ativar no lobby, somente em partida"
     end
     local function plStop()
         if not PL.conn then return end
