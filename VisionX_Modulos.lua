@@ -17639,14 +17639,69 @@ Misc.__buildUI()
 
     ------------------------------------------------------------ aba Compartilhar
     local codeBox
-    local _, copyHead = optionCard(tabs.Compartilhar, "copy", "Copiar minha config", "Gera um código para enviar", 84)
+    -- codigo de 8 digitos: a config fica guardada num Firebase Realtime Database (seu).
+    -- cole o endereco do banco aqui; vazio = usa o codigo longo de antes
+    local Share = { URL = "" }
+    function Share.request(method, code, body)
+        local req = request or http_request or (syn and syn.request) or (http and http.request)
+        if type(req) ~= "function" then return nil end
+        local ok, res = pcall(req, {
+            Url = (Share.URL:gsub("/+$", "")) .. "/configs/" .. code .. ".json", Method = method,
+            Headers = { ["Content-Type"] = "application/json" }, Body = body,
+        })
+        if not ok or type(res) ~= "table" then return nil end
+        return res.StatusCode, res.Body
+    end
+    function Share.upload(json)
+        local random = Random.new()
+        for _ = 1, 3 do -- codigo ja usado e recusado pelo banco: tenta outro
+            local code = tostring(random:NextInteger(10000000, 99999999))
+            local status = Share.request("PUT", code, Http:JSONEncode(json))
+            if status == 200 then return code end
+            if status ~= 401 and status ~= 403 then break end
+        end
+        return nil
+    end
+    function Share.download(code)
+        local status, body = Share.request("GET", code)
+        if status ~= 200 then return nil, "sem conexao com o servidor" end
+        local ok, json = pcall(function() return Http:JSONDecode(body) end)
+        if not ok or type(json) ~= "string" then return nil, "codigo nao encontrado" end
+        return json
+    end
+    -- copia TUDO do arquivo salvo (config selecionada ou em uso); sem arquivo, o estado atual
+    function Share.content()
+        local name = selected or active
+        if canFile and name and exists(name) then
+            local ok, data = pcall(function() return Http:JSONDecode(readfile(path(name))) end)
+            if ok and type(data) == "table" and data.vx == 1 then
+                data.name = name
+                return Http:JSONEncode(data), name
+            end
+        end
+        return encode(), nil
+    end
+
+    local codeBox
+    local _, copyHead = optionCard(tabs.Compartilhar, "copy", "Copiar minha config",
+        Share.URL ~= "" and "Gera um código de 8 dígitos" or "Gera um código para enviar", 84)
     sideButton(copyHead, "COPIAR", 76, 84, function()
-        local json = encode()
-        if type(setclipboard) == "function" and pcall(setclipboard, json) then
-            say("codigo copiado")
-            notify("copy", "Código copiado", "Agora é só enviar")
+        if busy then return end
+        local text, name = Share.content()
+        if Share.URL ~= "" then
+            busy = true
+            say("gerando codigo...")
+            local ok, code = pcall(Share.upload, text)
+            busy = false
+            if not ok or not code then say("nao consegui gerar o codigo") return end
+            text = code
+        end
+        codeBox.Text = Share.URL ~= "" and text or ""
+        if type(setclipboard) == "function" and pcall(setclipboard, text) then
+            say("codigo copiado" .. (name and (" (" .. name .. ")") or ""))
+            notify("copy", "Código copiado", Share.URL ~= "" and text or "Agora é só enviar")
         else
-            codeBox.Text = json
+            codeBox.Text = text
             say("copie o texto da caixa")
         end
     end)
@@ -17656,11 +17711,23 @@ Misc.__buildUI()
     local _, importHead = optionCard(tabs.Compartilhar, "import", "Importar código", "Salva como config nova e aplica", 92)
     sideButton(importHead, "IMPORTAR", 84, 92, function()
         if busy then return end
-        local ok, data = pcall(function() return Http:JSONDecode(codeBox.Text) end)
+        local json = codeBox.Text:match("^%s*(.-)%s*$")
+        if json:match("^%d%d%d%d%d%d%d%d$") then
+            if Share.URL == "" then say("codigo de 8 digitos sem servidor configurado") return end
+            busy = true
+            say("buscando codigo...")
+            local ok, found, why = pcall(Share.download, json)
+            busy = false
+            if not ok or not found then say(ok and why or "erro ao buscar") return end
+            json = found
+        end
+        local ok, data = pcall(function() return Http:JSONDecode(json) end)
         if not ok or type(data) ~= "table" or data.vx ~= 1 then say("codigo invalido") return end
-        local name, i = "Importada", 2
-        while canFile and exists(name) do name = "Importada " .. i i = i + 1 end
-        if canFile and write(name, codeBox.Text) then
+        local base = type(data.name) == "string" and cleanName(data.name) or ""
+        if base == "" then base = "Importada" end
+        local name, i = base, 2
+        while canFile and exists(name) do name = base .. " " .. i i = i + 1 end
+        if canFile and write(name, json) then
             selected = name
             codeBox.Text = ""
             renderList()
