@@ -15919,6 +15919,25 @@ Misc.__mods[#Misc.__mods + 1] = function(SV)
         RG.fb = fb
         return #fb.motors > 0
     end
+    local function rgRestore(ch)
+        if not (ch and ch.Parent) then return end
+        local hum = humOf(ch)
+        if hum then
+            pcall(function() hum.PlatformStand = false end)
+            pcall(function() hum:ChangeState(Enum.HumanoidStateType.GettingUp) end)
+        end
+        local mod = RG.mod
+        if not mod then
+            local okM, m = pcall(function() return require(RS.Modules.Rendering.Ragdolls) end)
+            if okM and type(m) == "table" then mod = m end
+        end
+        if mod and type(mod.DisableRagdoll) == "function" then
+            pcall(mod.DisableRagdoll, ch)
+        end
+        for _, d in ipairs(ch:GetDescendants()) do
+            if d:IsA("Motor6D") and d.Enabled == false then pcall(function() d.Enabled = true end) end
+        end
+    end
     local function rgStop()
         local ch = RG.char
         RG.char = nil
@@ -15928,11 +15947,17 @@ Misc.__mods[#Misc.__mods + 1] = function(SV)
             for _, i in ipairs(fb.made) do pcall(function() i:Destroy() end) end
             for _, m in ipairs(fb.motors) do pcall(function() m.Enabled = true end) end
         end
-        if ch and ch.Parent then
-            local hum = humOf(ch)
-            if hum then pcall(function() hum.PlatformStand = false end) end
-            if RG.mod then pcall(function() RG.mod.DisableRagdoll(ch) end) end
-        end
+        local cur = lp.Character
+        rgRestore(ch)
+        if cur ~= ch then rgRestore(cur) end
+        -- o jogo pode reaplicar o ragdoll: reforca a saida por ~1.5s
+        task.spawn(function()
+            for _ = 1, 5 do
+                task.wait(0.3)
+                if RG.char then return end
+                rgRestore(lp.Character)
+            end
+        end)
     end
 
     -- ------------------------------------------------------- Frontflip
