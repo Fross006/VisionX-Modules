@@ -5235,6 +5235,7 @@ local function buildPicker()
         BackgroundColor3 = Color3.fromRGB(255, 255, 255), ClipsDescendants = true, ZIndex = 92,
     }, panel)
     homeCorner(plane, 8)
+    plane:SetAttribute("VXKeepColor", true)
     local pw = PW + 40
     local keys = {}
     for i = 0, 6 do keys[#keys + 1] = ColorSequenceKeypoint.new(i / 6, Color3.fromHSV(i / 6 % 1 + (i == 6 and 0 or 0), 1, 1)) end
@@ -5258,6 +5259,7 @@ local function buildPicker()
         BackgroundColor3 = Color3.fromRGB(255, 255, 255), ZIndex = 92,
     }, panel)
     homeCorner(bar, 6)
+    bar:SetAttribute("VXKeepColor", true)
     local barGrad = mk("UIGradient", { Rotation = 90 }, bar)
     local barHit = mk("TextButton", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 96 }, bar)
     local knob = mk("Frame", {
@@ -5271,6 +5273,7 @@ local function buildPicker()
         Size = UDim2.fromOffset(44, 30), Position = UDim2.fromOffset(14, 182), BackgroundColor3 = Color3.fromRGB(255, 255, 255), ZIndex = 92,
     }, panel)
     homeCorner(swatch, 8)
+    swatch:SetAttribute("VXKeepColor", true)
     homeStroke(swatch, HOME_COLORS.PurpleDark, 1, 0)
     local hexLabel = mk("TextLabel", {
         Size = UDim2.fromOffset(80, 30), Position = UDim2.fromOffset(66, 182), Font = Enum.Font.Code,
@@ -14302,10 +14305,13 @@ Misc.__mods[#Misc.__mods + 1] = function(SV)
             -- cores seguem o tema do menu (natal = vermelho, original = roxo)
             local natal = not (M.Theme and M.Theme.natal == false)
             local accent = natal and Color3.fromRGB(255, 36, 66) or Color3.fromRGB(168, 85, 247)
+            local mono = M.Theme and M.Theme.mono
+            if mono then accent = Color3.new(1, 1, 1) end
             local sg = new("ScreenGui", { Name = "VisionXNotify", ResetOnSpawn = false, DisplayOrder = 1000 }, pg)
             local card = new("Frame", {
                 AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, 280, 1, -8), Size = UDim2.fromOffset(236, 48),
-                BackgroundColor3 = natal and Color3.fromRGB(27, 6, 12) or Color3.fromRGB(18, 11, 30), BorderSizePixel = 0,
+                BackgroundColor3 = mono and Color3.fromRGB(14, 14, 14)
+                    or (natal and Color3.fromRGB(27, 6, 12) or Color3.fromRGB(18, 11, 30)), BorderSizePixel = 0,
             }, sg)
             new("UICorner", { CornerRadius = UDim.new(0, 10) }, card)
             new("UIStroke", { Color = accent, Thickness = 1.2 }, card)
@@ -14344,7 +14350,8 @@ Misc.__mods[#Misc.__mods + 1] = function(SV)
                 }, card)
             end
             label("Nao disponivel no lobby", 9, 11, Enum.Font.GothamBold, Color3.fromRGB(247, 242, 255))
-            label("Ative somente em partida", 24, 10, Enum.Font.GothamMedium, natal and Color3.fromRGB(220, 160, 170) or Color3.fromRGB(175, 165, 200))
+            label("Ative somente em partida", 24, 10, Enum.Font.GothamMedium, mono and Color3.fromRGB(160, 160, 160)
+                or (natal and Color3.fromRGB(220, 160, 170) or Color3.fromRGB(175, 165, 200)))
             local line = new("Frame", {
                 Position = UDim2.new(0, 10, 1, -6), Size = UDim2.new(1, -20, 0, 3),
                 BackgroundColor3 = accent, BorderSizePixel = 0,
@@ -17350,10 +17357,13 @@ Misc.__buildUI()
         noteGui = mk("ScreenGui", { Name = "VisionXNotify", ResetOnSpawn = false, DisplayOrder = 1000 }, parent)
         local natal = Theme and Theme.natal
         local accent = natal and Color3.fromRGB(255, 36, 66) or Color3.fromRGB(168, 85, 247)
+        local mono = Theme and Theme.mono
+        if mono then accent = Color3.new(1, 1, 1) end
         -- so Frames e textos: nao bloqueia o toque nos botoes do jogo
         local card = mk("Frame", {
             AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, 280, 1, -8), Size = UDim2.fromOffset(236, 48),
-            BackgroundColor3 = natal and Color3.fromRGB(27, 6, 12) or Color3.fromRGB(18, 11, 30),
+            BackgroundColor3 = mono and Color3.fromRGB(14, 14, 14)
+                or (natal and Color3.fromRGB(27, 6, 12) or Color3.fromRGB(18, 11, 30)),
             ClipsDescendants = true,
         }, noteGui)
         homeCorner(card, 10)
@@ -17362,9 +17372,10 @@ Misc.__buildUI()
             Position = UDim2.fromOffset(7, 8), Size = UDim2.fromOffset(32, 32), BackgroundColor3 = accent,
         }, card)
         homeCorner(t, 8)
-        icon(t, iconKey, 24, { Position = UDim2.fromOffset(4, 4) })
-        text(card, title, 11, 47, 8, { 1, -54 }, 15, VXFont.ExtraBold)
-        text(card, detail, 10, 47, 25, { 1, -54 }, 14, VXFont.Medium)
+        local noteIcon = icon(t, iconKey, 24, { Position = UDim2.fromOffset(4, 4) })
+        if mono then noteIcon.ImageColor3 = Color3.new(0, 0, 0) end
+        text(card, title, 11, 47, 8, { 1, -54 }, 15, VXFont.ExtraBold, mono and Color3.new(1, 1, 1) or nil)
+        text(card, detail, 10, 47, 25, { 1, -54 }, 14, VXFont.Medium, mono and Color3.fromRGB(160, 160, 160) or nil)
         local line = mk("Frame", {
             Position = UDim2.new(0, 10, 1, -6), Size = UDim2.new(1, -20, 0, 3), BackgroundColor3 = accent,
         }, card)
@@ -17837,18 +17848,25 @@ Misc.__buildUI()
 
     ------------------------------------------------------------ aba Menu
     if Theme then
-        local _, themeHead = optionCard(tabs.Menu, "theme", "Tema do menu", "Roxo ou Natal", 150)
-        local roxo, natal
+        local _, themeHead = optionCard(tabs.Menu, "theme", "Tema do menu", "Escolha o visual", 180)
+        local pb, roxo, natal
+        local function current()
+            if Theme.mono then return "pb" end
+            return Theme.natal
+        end
         local function mark()
-            roxo.Text = Theme.natal and "ROXO" or "ROXO ✓"
-            natal.Text = Theme.natal and "NATAL ✓" or "NATAL"
+            local now = current()
+            pb.Text = now == "pb" and "P&B ✓" or "P&B"
+            roxo.Text = now == false and "ROXO ✓" or "ROXO"
+            natal.Text = now == true and "NATAL ✓" or "NATAL"
         end
         local function set(value)
-            if Theme.natal ~= value then Theme.set(value) end
+            if current() ~= value then Theme.set(value) end
             mark()
         end
-        roxo = sideButton(themeHead, "ROXO", 68, 150, function() set(false) end)
-        natal = sideButton(themeHead, "NATAL", 68, 76, function() set(true) end)
+        pb = sideButton(themeHead, "P&B", 54, 180, function() set("pb") end)
+        roxo = sideButton(themeHead, "ROXO", 54, 122, function() set(false) end)
+        natal = sideButton(themeHead, "NATAL", 54, 64, function() set(true) end)
         mark()
     end
 
