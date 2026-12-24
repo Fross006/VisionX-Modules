@@ -14190,10 +14190,10 @@ Misc.__mods[#Misc.__mods + 1] = function(SV)
         if ok and type(m) == "table" then PL.mod = m end
         return PL.mod
     end
-    local function plStop()
+    local function plStop(hide)
         if PL.conn then PL.conn:Disconnect() PL.conn = nil end
         local m = PL.mod
-        if m and PL.orig == false then
+        if m and hide then
             pcall(function()
                 if m.ListEnabled then m:TogglePlayerList(false, true) end
             end)
@@ -14443,7 +14443,7 @@ Misc.__mods[#Misc.__mods + 1] = function(SV)
                     end)
                     return true
                 end,
-                stop = function() plStop() end,
+                stop = function() plStop(true) end,
             },
 
             AutoCloseEndScreen = {
