@@ -111,6 +111,192 @@ end
 -- AnimationId/SoundId -> id numerico, memoizado.
 -- Antes cada frame refazia tostring(...):match("%d+") por animacao tocando (2 operacoes de string
 -- com alocacao); o resultado e sempre o mesmo para o mesmo id, entao so calculamos uma vez.
+
+-- ------------------------------------------------------------ rework das abas: lista ao lado + opcoes organizadas
+-- botoes - e + dos sliders
+function VXStepper(U, row, nudge)
+    for i, info in ipairs({ { "-", -68 }, { "+", 0 } }) do
+        local b = U.mk("TextButton", {
+            Size = UDim2.fromOffset(22, 20), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, info[2], 0, 4),
+            BackgroundColor3 = U.rowBg, BackgroundTransparency = 0, FontFace = U.font.Bold, Text = info[1],
+            TextSize = 14, TextColor3 = U.colors.White, ZIndex = 51,
+        }, row)
+        U.corner(b, 6)
+        b.MouseButton1Click:Connect(function() nudge(i == 1 and -1 or 1) end)
+    end
+end
+
+-- transforma cada linha num quadro; interruptores ficam dois por linha
+local function reworkBody(U, body)
+    local layout = body:FindFirstChildOfClass("UIListLayout")
+    if not layout then return end
+    layout.FillDirection = Enum.FillDirection.Horizontal
+    layout.Wraps = true
+    layout.Padding = UDim.new(0, 6)
+    for _, row in ipairs(body:GetChildren()) do
+        if row:IsA("Frame") then
+            local switch, knob, line, labels, isSlider = nil, nil, nil, {}, false
+            for _, c in ipairs(row:GetChildren()) do
+                if c:IsA("Frame") then
+                    if c.Size.X.Offset == 36 and c.Size.Y.Offset == 20 then
+                        switch = c knob = c:FindFirstChildOfClass("Frame")
+                    elseif c.Size.Y.Offset == 1 then line = c
+                    elseif c.Size.Y.Offset == 6 then isSlider = true end
+                elseif c:IsA("TextLabel") then
+                    labels[#labels + 1] = c
+                end
+            end
+            if line and (switch or isSlider) then
+                line.Visible = false
+                row.BackgroundColor3 = U.rowBg
+                row.BackgroundTransparency = 0
+                U.corner(row, 10)
+                local stroke = U.stroke(row, U.colors.PurpleDark, 1, 0.35)
+                local pad = U.mk("UIPadding", { PaddingLeft = UDim.new(0, 9), PaddingRight = UDim.new(0, 9) }, row)
+                if switch then
+                    row.Size = UDim2.new(0.5, -4, 0, 54)
+                    for _, l in ipairs(labels) do
+                        l.TextWrapped = true
+                        l.TextTruncate = Enum.TextTruncate.AtEnd
+                        if #labels == 1 then
+                            l.Size = UDim2.new(1, -42, 1, 0)
+                            l.Position = UDim2.fromOffset(0, 0)
+                        elseif l.Position.Y.Offset < 20 then
+                            l.Size = UDim2.new(1, -42, 0, 24)
+                            l.Position = UDim2.fromOffset(0, 4)
+                        else
+                            l.Size = UDim2.new(1, -42, 0, 22)
+                            l.Position = UDim2.fromOffset(0, 29)
+                        end
+                    end
+                    if knob then
+                        local function mark()
+                            local on = knob.Position.X.Scale > 0.5
+                            stroke.Color = on and U.colors.PurpleBright or U.colors.PurpleDark
+                            stroke.Transparency = on and 0 or 0.35
+                        end
+                        knob:GetPropertyChangedSignal("Position"):Connect(mark)
+                        mark()
+                    end
+                else
+                    row.Size = UDim2.new(1, 0, 0, 50)
+                end
+            end
+        end
+    end
+end
+
+-- wrap = frame com as duas colunas antigas; byColumn mantem a ordem coluna 1 e depois coluna 2
+function VXRework(U, wrap, byColumn)
+    local columns, items = {}, {}
+    for _, col in ipairs(wrap:GetChildren()) do
+        if col:IsA("Frame") then columns[#columns + 1] = col end
+    end
+    table.sort(columns, function(a, b) return a.LayoutOrder < b.LayoutOrder end)
+    for ci, col in ipairs(columns) do
+        for _, c in ipairs(col:GetChildren()) do
+            if c:IsA("GuiObject") then
+                items[#items + 1] = { obj = c, key = (byColumn and ci * 1000000 or 0) + c.LayoutOrder }
+            end
+        end
+    end
+    table.sort(items, function(a, b) return a.key < b.key end)
+
+    local cards = {}
+    for _, it in ipairs(items) do
+        local header, body
+        for _, c in ipairs(it.obj:GetChildren()) do
+            if c:IsA("TextButton") then header = c elseif c:IsA("Frame") then body = c end
+        end
+        if header and body then
+            it.header, it.body = header, body
+            cards[#cards + 1] = it
+        end
+    end
+    if #cards == 0 then return end
+
+    local single = #cards == 1
+    local list = U.mk("Frame", {
+        Size = UDim2.new(0, 112, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
+        LayoutOrder = 1, ZIndex = 44, Visible = not single,
+    }, wrap)
+    U.mk("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 5) }, list)
+    local panel = U.mk("Frame", {
+        Size = single and UDim2.new(1, 0, 0, 0) or UDim2.new(1, -120, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1, LayoutOrder = 2, ZIndex = 44,
+    }, wrap)
+
+    local entries = {}
+    local function select(entry)
+        for _, e in ipairs(entries) do
+            local on = e == entry
+            e.card.Visible = on
+            e.button.BackgroundColor3 = on and U.colors.Purple or U.cardBg
+            e.name.TextColor3 = on and U.colors.White or U.muted
+            e.state.TextColor3 = on and U.colors.White or U.muted
+        end
+    end
+
+    local order = 0
+    for _, it in ipairs(items) do
+        order = order + 1
+        if not it.header then
+            -- titulo de grupo (SURVIVORS / KILLERS)
+            it.obj.LayoutOrder = order
+            it.obj.Parent = list
+        else
+            local card, header, body = it.obj, it.header, it.body
+            local title, badge, chev
+            for _, c in ipairs(header:GetChildren()) do
+                if c:IsA("TextLabel") then
+                    if c.Size.X.Scale == 1 then title = c
+                    elseif c.Size.X.Offset == 38 then badge = c
+                    else chev = c end
+                end
+            end
+            if chev then chev.Visible = false end
+            if badge then badge.Position = UDim2.new(1, -50, 0.5, -9) end
+            card.Parent = panel
+            card.Visible = false
+            body.Visible = true
+            body:GetPropertyChangedSignal("Visible"):Connect(function()
+                if not body.Visible then body.Visible = true end
+            end)
+            reworkBody(U, body)
+
+            local button = U.mk("TextButton", {
+                Size = UDim2.new(1, 0, 0, 38), BackgroundColor3 = U.cardBg, BackgroundTransparency = 0,
+                Text = "", LayoutOrder = order, ZIndex = 46,
+            }, list)
+            U.corner(button, 9)
+            local name = U.mk("TextLabel", {
+                Size = UDim2.new(1, -14, 0, 18), Position = UDim2.fromOffset(9, 4), FontFace = U.font.Bold,
+                Text = title and title.Text or "?", TextSize = 11, TextColor3 = U.muted,
+                TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 47,
+            }, button)
+            local state = U.mk("TextLabel", {
+                Size = UDim2.new(1, -14, 0, 12), Position = UDim2.fromOffset(9, 21), FontFace = U.font.Regular,
+                Text = "", TextSize = 9, TextColor3 = U.muted,
+                TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 47,
+            }, button)
+            local function refresh()
+                state.Text = (badge and badge.Text == "ON") and "ativo" or "desligado"
+            end
+            if badge then badge:GetPropertyChangedSignal("Text"):Connect(refresh) end
+            refresh()
+
+            local entry = { card = card, button = button, name = name, state = state }
+            entries[#entries + 1] = entry
+            button.MouseButton1Click:Connect(function()
+                select(entry)
+                if U.page then U.page.CanvasPosition = Vector2.new(0, 0) end
+            end)
+        end
+    end
+    for _, col in ipairs(columns) do col:Destroy() end
+    select(entries[1])
+end
+
 do
     local cache = {}
     function VXAnimNum(raw)
@@ -2135,15 +2321,15 @@ local function addSlider(body, label, key, min, max, step, suffix)
     local row = newRow(body, 46)
     local decimals = step >= 1 and 0 or (step >= 0.1 and 1 or 2)
     local valueLabel = mk("TextLabel", {
-        Size = UDim2.fromOffset(60, 22), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 3),
+        Size = UDim2.fromOffset(42, 22), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -24, 0, 3),
         FontFace = VXFont.Bold, TextSize = 11, TextColor3 = HOME_COLORS.PurpleBright,
-        TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 47,
+        TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 47,
     }, row)
-    rowLabel(row, label, nil, 64)
+    rowLabel(row, label, nil, 96)
     -- o rotulo ocupa so a linha de cima
     for _, ch in ipairs(row:GetChildren()) do
         if ch:IsA("TextLabel") and ch ~= valueLabel then
-            ch.Size = UDim2.new(1, -64, 0, 22)
+            ch.Size = UDim2.new(1, -96, 0, 22)
             ch.Position = UDim2.fromOffset(0, 3)
         end
     end
@@ -2183,6 +2369,13 @@ local function addSlider(body, label, key, min, max, step, suffix)
         S[key] = tonumber(string.format("%.4f", v))
         render()
     end
+
+    VXStepper({ mk = mk, corner = homeCorner, stroke = homeStroke, colors = HOME_COLORS, muted = HOME_MUTED, rowBg = ROW_BG, cardBg = CARD_BG, font = VXFont, page = page }, row, function(dir)
+        local v = math.clamp(math.floor((S[key] + dir * step) / step + 0.5) * step, min, max)
+        S[key] = tonumber(string.format("%.4f", v))
+        render()
+        Combat.save()
+    end)
 
     local hit = mk("TextButton", {
         Size = UDim2.new(1, 0, 0, 28), Position = UDim2.fromOffset(0, 22), ZIndex = 50, BackgroundTransparency = 1,
@@ -2444,6 +2637,7 @@ diagBtn.MouseButton1Click:Connect(function()
     end
 end)
 
+VXRework({ mk = mk, corner = homeCorner, stroke = homeStroke, colors = HOME_COLORS, muted = HOME_MUTED, rowBg = ROW_BG, cardBg = CARD_BG, font = VXFont, page = page }, cols, true)
 refreshBadges()
 updateAimButton()
 end
@@ -5073,15 +5267,15 @@ local function addSlider(body, label, key, min, max, step, suffix)
     local row = newRow(body, 46)
     local decimals = step >= 1 and 0 or (step >= 0.1 and 1 or 2)
     local valueLabel = mk("TextLabel", {
-        Size = UDim2.fromOffset(60, 22), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 3),
+        Size = UDim2.fromOffset(42, 22), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -24, 0, 3),
         FontFace = VXFont.Bold, TextSize = 11, TextColor3 = HOME_COLORS.PurpleBright,
-        TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 47,
+        TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 47,
     }, row)
-    rowLabel(row, label, nil, 64)
+    rowLabel(row, label, nil, 96)
     -- o rotulo ocupa so a linha de cima
     for _, ch in ipairs(row:GetChildren()) do
         if ch:IsA("TextLabel") and ch ~= valueLabel then
-            ch.Size = UDim2.new(1, -64, 0, 22)
+            ch.Size = UDim2.new(1, -96, 0, 22)
             ch.Position = UDim2.fromOffset(0, 3)
         end
     end
@@ -5121,6 +5315,13 @@ local function addSlider(body, label, key, min, max, step, suffix)
         S[key] = tonumber(string.format("%.4f", v))
         render()
     end
+
+    VXStepper({ mk = mk, corner = homeCorner, stroke = homeStroke, colors = HOME_COLORS, muted = HOME_MUTED, rowBg = ROW_BG, cardBg = CARD_BG, font = VXFont, page = page }, row, function(dir)
+        local v = math.clamp(math.floor((S[key] + dir * step) / step + 0.5) * step, min, max)
+        S[key] = tonumber(string.format("%.4f", v))
+        render()
+        Visuals.save()
+    end)
 
     local hit = mk("TextButton", {
         Size = UDim2.new(1, 0, 0, 28), Position = UDim2.fromOffset(0, 22), ZIndex = 50, BackgroundTransparency = 1,
@@ -5573,6 +5774,7 @@ diagBtn.MouseButton1Click:Connect(function()
     end
 end)
 
+VXRework({ mk = mk, corner = homeCorner, stroke = homeStroke, colors = HOME_COLORS, muted = HOME_MUTED, rowBg = ROW_BG, cardBg = CARD_BG, font = VXFont, page = page }, cols, true)
 refreshBadges()
 end
 Visuals.__buildUI()
@@ -11145,15 +11347,15 @@ local function addSlider(body, label, key, min, max, step, suffix)
     local row = newRow(body, 46)
     local decimals = step >= 1 and 0 or (step >= 0.1 and 1 or 2)
     local valueLabel = mk("TextLabel", {
-        Size = UDim2.fromOffset(60, 22), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 3),
+        Size = UDim2.fromOffset(42, 22), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -24, 0, 3),
         FontFace = VXFont.Bold, TextSize = 11, TextColor3 = HOME_COLORS.PurpleBright,
-        TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 47,
+        TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 47,
     }, row)
-    rowLabel(row, label, nil, 64)
+    rowLabel(row, label, nil, 96)
     -- o rotulo ocupa so a linha de cima
     for _, ch in ipairs(row:GetChildren()) do
         if ch:IsA("TextLabel") and ch ~= valueLabel then
-            ch.Size = UDim2.new(1, -64, 0, 22)
+            ch.Size = UDim2.new(1, -96, 0, 22)
             ch.Position = UDim2.fromOffset(0, 3)
         end
     end
@@ -11194,6 +11396,13 @@ local function addSlider(body, label, key, min, max, step, suffix)
         S[key] = tonumber(string.format("%.4f", v))
         render()
     end
+
+    VXStepper({ mk = mk, corner = homeCorner, stroke = homeStroke, colors = HOME_COLORS, muted = HOME_MUTED, rowBg = ROW_BG, cardBg = CARD_BG, font = VXFont, page = page }, row, function(dir)
+        local v = math.clamp(math.floor((S[key] + dir * step) / step + 0.5) * step, min, max)
+        S[key] = tonumber(string.format("%.4f", v))
+        render()
+        Survivor.save()
+    end)
 
     local hit = mk("TextButton", {
         Size = UDim2.new(1, 0, 0, 28), Position = UDim2.fromOffset(0, 22), ZIndex = 50, BackgroundTransparency = 1,
@@ -11381,6 +11590,9 @@ for _, tab in ipairs(tabList) do
     end
 end
 if tabList[1] then showTab(tabList[1].name) end
+for _, wrap in pairs(subpages) do
+    VXRework({ mk = mk, corner = homeCorner, stroke = homeStroke, colors = HOME_COLORS, muted = HOME_MUTED, rowBg = ROW_BG, cardBg = CARD_BG, font = VXFont, page = page }, wrap, false)
+end
 
 ----------------------------------------------------------------
 -- Ligacoes com o motor
@@ -13734,15 +13946,15 @@ local function addSlider(body, label, key, min, max, step, suffix)
     local row = newRow(body, 46)
     local decimals = step >= 1 and 0 or (step >= 0.1 and 1 or 2)
     local valueLabel = mk("TextLabel", {
-        Size = UDim2.fromOffset(60, 22), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 3),
+        Size = UDim2.fromOffset(42, 22), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -24, 0, 3),
         FontFace = VXFont.Bold, TextSize = 11, TextColor3 = HOME_COLORS.PurpleBright,
-        TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 47,
+        TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 47,
     }, row)
-    rowLabel(row, label, nil, 64)
+    rowLabel(row, label, nil, 96)
     -- o rotulo ocupa so a linha de cima
     for _, ch in ipairs(row:GetChildren()) do
         if ch:IsA("TextLabel") and ch ~= valueLabel then
-            ch.Size = UDim2.new(1, -64, 0, 22)
+            ch.Size = UDim2.new(1, -96, 0, 22)
             ch.Position = UDim2.fromOffset(0, 3)
         end
     end
@@ -13783,6 +13995,13 @@ local function addSlider(body, label, key, min, max, step, suffix)
         S[key] = tonumber(string.format("%.4f", v))
         render()
     end
+
+    VXStepper({ mk = mk, corner = homeCorner, stroke = homeStroke, colors = HOME_COLORS, muted = HOME_MUTED, rowBg = ROW_BG, cardBg = CARD_BG, font = VXFont, page = page }, row, function(dir)
+        local v = math.clamp(math.floor((S[key] + dir * step) / step + 0.5) * step, min, max)
+        S[key] = tonumber(string.format("%.4f", v))
+        render()
+        Killer.save()
+    end)
 
     local hit = mk("TextButton", {
         Size = UDim2.new(1, 0, 0, 28), Position = UDim2.fromOffset(0, 22), ZIndex = 50, BackgroundTransparency = 1,
@@ -13970,6 +14189,9 @@ for _, tab in ipairs(tabList) do
     end
 end
 if tabList[1] then showTab(tabList[1].name) end
+for _, wrap in pairs(subpages) do
+    VXRework({ mk = mk, corner = homeCorner, stroke = homeStroke, colors = HOME_COLORS, muted = HOME_MUTED, rowBg = ROW_BG, cardBg = CARD_BG, font = VXFont, page = page }, wrap, false)
+end
 
 ----------------------------------------------------------------
 -- Ligacoes com o motor
@@ -16778,15 +17000,15 @@ local function addSlider(body, label, key, min, max, step, suffix)
     local row = newRow(body, 46)
     local decimals = step >= 1 and 0 or (step >= 0.1 and 1 or 2)
     local valueLabel = mk("TextLabel", {
-        Size = UDim2.fromOffset(60, 22), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 3),
+        Size = UDim2.fromOffset(42, 22), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -24, 0, 3),
         FontFace = VXFont.Bold, TextSize = 11, TextColor3 = HOME_COLORS.PurpleBright,
-        TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 47,
+        TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 47,
     }, row)
-    rowLabel(row, label, nil, 64)
+    rowLabel(row, label, nil, 96)
     -- o rotulo ocupa so a linha de cima
     for _, ch in ipairs(row:GetChildren()) do
         if ch:IsA("TextLabel") and ch ~= valueLabel then
-            ch.Size = UDim2.new(1, -64, 0, 22)
+            ch.Size = UDim2.new(1, -96, 0, 22)
             ch.Position = UDim2.fromOffset(0, 3)
         end
     end
@@ -16827,6 +17049,13 @@ local function addSlider(body, label, key, min, max, step, suffix)
         S[key] = tonumber(string.format("%.4f", v))
         render()
     end
+
+    VXStepper({ mk = mk, corner = homeCorner, stroke = homeStroke, colors = HOME_COLORS, muted = HOME_MUTED, rowBg = ROW_BG, cardBg = CARD_BG, font = VXFont, page = page }, row, function(dir)
+        local v = math.clamp(math.floor((S[key] + dir * step) / step + 0.5) * step, min, max)
+        S[key] = tonumber(string.format("%.4f", v))
+        render()
+        Misc.save()
+    end)
 
     local hit = mk("TextButton", {
         Size = UDim2.new(1, 0, 0, 28), Position = UDim2.fromOffset(0, 22), ZIndex = 50, BackgroundTransparency = 1,
@@ -17014,6 +17243,9 @@ for _, tab in ipairs(tabList) do
     end
 end
 if tabList[1] then showTab(tabList[1].name) end
+for _, wrap in pairs(subpages) do
+    VXRework({ mk = mk, corner = homeCorner, stroke = homeStroke, colors = HOME_COLORS, muted = HOME_MUTED, rowBg = ROW_BG, cardBg = CARD_BG, font = VXFont, page = page }, wrap, false)
+end
 
 ----------------------------------------------------------------
 -- Ligacoes com o motor
