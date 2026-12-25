@@ -9,6 +9,189 @@ local VX = (getgenv and getgenv()) or _G
 local M = VX.VisionXMenu
 VXRefresh = {} -- funcoes que redesenham os controles (usado pelas configs)
 
+-- ===== Estilo dos cartoes, faixa e abas =====
+VXCardSub = {
+    ["Silent Aim"]="Mira invisivel", ["Aim Assist"]="Trava no mais proximo", ["Chance"]="Tiro do Chance",
+    ["Dusekkar"]="Plasma e escudo", ["Elliot"]="Arremesso de pizza", ["Guest 1337"]="Punch · Charge",
+    ["Jane Doe"]="Cristais", ["Shedletsky"]="Espada", ["1x1x1x1"]="1x4 Aimbot", ["Azure"]="Ataques do Azure",
+    ["John Doe"]="Habilidades", ["Nosferatu"]="Habilidades", ["Sixer"]="Habilidades", ["c00lkidd"]="Habilidades",
+    ["Noli"]="Habilidades", ["Slasher"]="Habilidades", ["Two Time"]="Adagas", ["Veeronica"]="Skate",
+    ["007n7"]="Clones", ["ESP Survivors"]="Contorno dos survivors", ["ESP Killer"]="Contorno do killer",
+    ["Projectile ESP"]="Projeteis no mapa", ["Tracers"]="Linhas ate os players", ["ESP Geradores"]="Progresso e status",
+    ["ESP Itens"]="Itens no chao", ["ESP Gifts"]="Presentes", ["ESP Minions"]="Minions do killer",
+    ["ESP Objetos"]="Armadilhas e objetos", ["Estilo e cores"]="Aparencia do ESP", ["Mundo"]="Luz e neblina",
+    ["FPS Boost"]="Desempenho", ["Camera"]="Visao e zoom", ["Personagem"]="Movimento e efeitos",
+    ["Rede"]="Arriscado", ["Itens e extras"]="Buffs", ["Servidor"]="Sessao atual", ["Stamina"]="Energia",
+    ["Auto Block"]="Bloqueio automatico", ["Auto Parry"]="Parry automatico", ["Auto Dodge"]="Esquiva automatica",
+    ["Auto Gerador"]="Faz o puzzle", ["Auto M1"]="Ataque automatico", ["Hitbox"]="Alcance",
+    ["Movimento"]="Velocidade e controle", ["Utilidades"]="Ajudas gerais", ["Interface"]="Tela e HUD",
+}
+
+local function vxNew(class, props, to)
+    local o = Instance.new(class)
+    for k, v in pairs(props) do o[k] = v end
+    o.Parent = to
+    return o
+end
+
+function VXNewCard(col, title, features, open, order, c)
+    local card = vxNew("Frame", {
+        Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundColor3 = c.card, BorderSizePixel = 0, LayoutOrder = order, ZIndex = 44,
+    }, col)
+    vxNew("UICorner", { CornerRadius = UDim.new(0, 14) }, card)
+    local stroke = vxNew("UIStroke", { Color = c.muted, Thickness = 1, Transparency = 0.8 }, card)
+    vxNew("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder }, card)
+
+    local header = vxNew("TextButton", {
+        Size = UDim2.new(1, 0, 0, 50), LayoutOrder = 0, ZIndex = 45, BackgroundTransparency = 1, Text = "",
+    }, card)
+    local sub = VXCardSub[title]
+    vxNew("TextLabel", {
+        Size = UDim2.new(1, -98, 0, sub and 18 or 50), Position = UDim2.fromOffset(12, sub and 8 or 0),
+        BackgroundTransparency = 1, FontFace = VXFont.Bold, Text = title, TextSize = 13, TextColor3 = c.white,
+        TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 46,
+    }, header)
+    if sub then
+        vxNew("TextLabel", {
+            Size = UDim2.new(1, -98, 0, 14), Position = UDim2.fromOffset(12, 27), BackgroundTransparency = 1,
+            FontFace = VXFont.Regular, Text = sub, TextSize = 9, TextColor3 = c.muted,
+            TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 46,
+        }, header)
+    end
+    local badge = vxNew("TextLabel", {
+        AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -30, 0.5, 0), Size = UDim2.fromOffset(52, 20),
+        BackgroundColor3 = c.accent, BackgroundTransparency = 1, BorderSizePixel = 0,
+        FontFace = VXFont.Bold, Text = "Inativo", TextSize = 10, TextColor3 = c.muted,
+        TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 46,
+    }, header)
+    vxNew("UICorner", { CornerRadius = UDim.new(0, 10) }, badge)
+    local chev = vxNew("TextLabel", {
+        Size = UDim2.fromOffset(16, 16), Position = UDim2.new(1, -24, 0.5, -8), BackgroundTransparency = 1,
+        FontFace = VXFont.Bold, Text = "^", TextSize = 12, TextColor3 = c.muted, ZIndex = 46,
+    }, header)
+    local line = vxNew("Frame", {
+        Size = UDim2.new(1, -24, 0, 1), Position = UDim2.new(0, 12, 1, -1), BorderSizePixel = 0,
+        BackgroundColor3 = c.muted, BackgroundTransparency = 0.8, ZIndex = 46,
+    }, header)
+
+    local body = vxNew("Frame", {
+        Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1, LayoutOrder = 1, Visible = open and true or false, ZIndex = 45,
+    }, card)
+    vxNew("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder }, body)
+    vxNew("UIPadding", {
+        PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12), PaddingBottom = UDim.new(0, 8),
+    }, body)
+
+    local function arrow()
+        chev.Rotation = body.Visible and 0 or 180
+        line.Visible = body.Visible
+    end
+    arrow()
+    header.MouseButton1Click:Connect(function()
+        body.Visible = not body.Visible
+        arrow()
+    end)
+    return body, { features = features, badge = badge, stroke = stroke, body = body, c = c }
+end
+
+function VXRefreshCards(list, on)
+    for i = 1, #list do
+        local e = list[i]
+        local c, total, n = e.c, #e.features, 0
+        for j = 1, total do
+            if on[e.features[j]] then n = n + 1 end
+        end
+        local text
+        if total == 0 then
+            local actions = 0
+            for _, ch in ipairs(e.body:GetChildren()) do
+                if ch:IsA("TextButton") or (ch:IsA("Frame") and ch:FindFirstChildWhichIsA("TextButton")) then
+                    actions = actions + 1
+                end
+            end
+            text = actions == 1 and "1 acao" or (actions .. " acoes")
+        elseif n == 0 then
+            text = "Inativo"
+        elseif total == 1 then
+            text = "Ativo"
+        else
+            text = n .. " de " .. total
+        end
+        e.badge.Text = text
+        e.badge.TextColor3 = n > 0 and c.bright or c.muted
+        e.badge.BackgroundTransparency = n > 0 and 0.78 or 1
+        e.stroke.Color = n > 0 and c.accent or c.muted
+        e.stroke.Transparency = n > 0 and 0.35 or 0.8
+    end
+end
+
+local vxStrips = setmetatable({}, { __mode = "k" })
+
+local function vxShowCount(label)
+    local d = vxStrips[label]
+    d.busy = true
+    label.Text = d.count == 1 and "1 ativo" or (d.count .. " ativos")
+    label.TextColor3 = d.accent
+    label.FontFace = VXFont.Bold
+    d.busy = false
+end
+
+function VXStripCount(label, on)
+    local d = vxStrips[label]
+    if not d then return end
+    local n = 0
+    for _, v in pairs(on) do
+        if v then n = n + 1 end
+    end
+    d.count = n
+    if not d.message then vxShowCount(label) end
+end
+
+function VXStrip(strip, label, diag, off, c)
+    strip.BackgroundTransparency = 1
+    local st = strip:FindFirstChildWhichIsA("UIStroke")
+    if st then st.Transparency = 1 end
+    label.Position = UDim2.fromOffset(4, 0)
+    for _, b in ipairs({ diag, off }) do
+        local red = b == off
+        b.BackgroundTransparency = 1
+        local k = b:FindFirstChildWhichIsA("UICorner")
+        if k then k.CornerRadius = UDim.new(0, 8) end
+        vxNew("UIStroke", {
+            ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Thickness = 1,
+            Color = red and c.red or c.muted, Transparency = red and 0.2 or 0.6,
+        }, b)
+        if red then b.TextColor3 = Color3.fromRGB(255, 110, 135) end
+    end
+    diag.Text = "Diagnóstico"
+    local d = { count = 0, accent = c.bright }
+    vxStrips[label] = d
+    vxShowCount(label)
+    -- mensagens temporarias aparecem e depois voltam para a contagem
+    label:GetPropertyChangedSignal("Text"):Connect(function()
+        if d.busy then return end
+        local token = {}
+        d.message = token
+        label.FontFace = VXFont.Medium
+        label.TextColor3 = c.muted
+        task.delay(4, function()
+            if d.message == token then
+                d.message = nil
+                vxShowCount(label)
+            end
+        end)
+    end)
+end
+
+function VXTabSelect(button, on, white, muted)
+    button.BackgroundTransparency = 1
+    button.TextColor3 = on and white or muted
+    local u = button:FindFirstChild("Underline")
+    if u then u.Visible = on end
+end
+
 -- barra unica de abas (usada em Survivor, Killer, Misc e Settings)
 function VXTabBar(parent, order, names, colors, bg)
     local function new(class, props, to)
@@ -19,11 +202,13 @@ function VXTabBar(parent, order, names, colors, bg)
     end
     local z = (parent.ZIndex or 43) + 1
     local bar = new("Frame", {
-        Size = UDim2.new(1, 0, 0, 34), BackgroundColor3 = bg, BorderSizePixel = 0,
+        Size = UDim2.new(1, 0, 0, 34), BackgroundTransparency = 1, BorderSizePixel = 0,
         LayoutOrder = order, ZIndex = z,
     }, parent)
-    new("UICorner", { CornerRadius = UDim.new(0, 11) }, bar)
-    new("UIStroke", { Color = colors.Purple, Thickness = 1, Transparency = 0.6 }, bar)
+    new("Frame", {
+        Size = UDim2.new(1, 0, 0, 1), Position = UDim2.new(0, 0, 1, -1), BorderSizePixel = 0,
+        BackgroundColor3 = colors.Purple, BackgroundTransparency = 0.7, ZIndex = z,
+    }, bar)
     -- largura de cada aba proporcional ao tamanho do nome
     local total = 0
     for _, name in ipairs(names) do total = total + #name + 4 end
@@ -36,7 +221,10 @@ function VXTabBar(parent, order, names, colors, bg)
             AutoButtonColor = false, FontFace = VXFont.Bold, Text = name, TextSize = 10,
             TextColor3 = colors.White, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = z + 1,
         }, bar)
-        new("UICorner", { CornerRadius = UDim.new(0, 8) }, b)
+        new("Frame", {
+            Name = "Underline", Size = UDim2.new(1, -8, 0, 2), Position = UDim2.new(0, 4, 1, 1),
+            BackgroundColor3 = colors.Purple, BorderSizePixel = 0, Visible = false, ZIndex = z + 2,
+        }, b)
         buttons[name] = b
         x = x + w
     end
@@ -111,192 +299,6 @@ end
 -- AnimationId/SoundId -> id numerico, memoizado.
 -- Antes cada frame refazia tostring(...):match("%d+") por animacao tocando (2 operacoes de string
 -- com alocacao); o resultado e sempre o mesmo para o mesmo id, entao so calculamos uma vez.
-
--- ------------------------------------------------------------ rework das abas: lista ao lado + opcoes organizadas
--- botoes - e + dos sliders
-function VXStepper(U, row, nudge)
-    for i, info in ipairs({ { "-", -68 }, { "+", 0 } }) do
-        local b = U.mk("TextButton", {
-            Size = UDim2.fromOffset(22, 20), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, info[2], 0, 4),
-            BackgroundColor3 = U.rowBg, BackgroundTransparency = 0, FontFace = U.font.Bold, Text = info[1],
-            TextSize = 14, TextColor3 = U.colors.White, ZIndex = 51,
-        }, row)
-        U.corner(b, 6)
-        b.MouseButton1Click:Connect(function() nudge(i == 1 and -1 or 1) end)
-    end
-end
-
--- transforma cada linha num quadro; interruptores ficam dois por linha
-local function reworkBody(U, body)
-    local layout = body:FindFirstChildOfClass("UIListLayout")
-    if not layout then return end
-    layout.FillDirection = Enum.FillDirection.Horizontal
-    layout.Wraps = true
-    layout.Padding = UDim.new(0, 6)
-    for _, row in ipairs(body:GetChildren()) do
-        if row:IsA("Frame") then
-            local switch, knob, line, labels, isSlider = nil, nil, nil, {}, false
-            for _, c in ipairs(row:GetChildren()) do
-                if c:IsA("Frame") then
-                    if c.Size.X.Offset == 36 and c.Size.Y.Offset == 20 then
-                        switch = c knob = c:FindFirstChildOfClass("Frame")
-                    elseif c.Size.Y.Offset == 1 then line = c
-                    elseif c.Size.Y.Offset == 6 then isSlider = true end
-                elseif c:IsA("TextLabel") then
-                    labels[#labels + 1] = c
-                end
-            end
-            if line and (switch or isSlider) then
-                line.Visible = false
-                row.BackgroundColor3 = U.rowBg
-                row.BackgroundTransparency = 0
-                U.corner(row, 10)
-                local stroke = U.stroke(row, U.colors.PurpleDark, 1, 0.35)
-                local pad = U.mk("UIPadding", { PaddingLeft = UDim.new(0, 9), PaddingRight = UDim.new(0, 9) }, row)
-                if switch then
-                    row.Size = UDim2.new(0.5, -4, 0, 54)
-                    for _, l in ipairs(labels) do
-                        l.TextWrapped = true
-                        l.TextTruncate = Enum.TextTruncate.AtEnd
-                        if #labels == 1 then
-                            l.Size = UDim2.new(1, -42, 1, 0)
-                            l.Position = UDim2.fromOffset(0, 0)
-                        elseif l.Position.Y.Offset < 20 then
-                            l.Size = UDim2.new(1, -42, 0, 24)
-                            l.Position = UDim2.fromOffset(0, 4)
-                        else
-                            l.Size = UDim2.new(1, -42, 0, 22)
-                            l.Position = UDim2.fromOffset(0, 29)
-                        end
-                    end
-                    if knob then
-                        local function mark()
-                            local on = knob.Position.X.Scale > 0.5
-                            stroke.Color = on and U.colors.PurpleBright or U.colors.PurpleDark
-                            stroke.Transparency = on and 0 or 0.35
-                        end
-                        knob:GetPropertyChangedSignal("Position"):Connect(mark)
-                        mark()
-                    end
-                else
-                    row.Size = UDim2.new(1, 0, 0, 50)
-                end
-            end
-        end
-    end
-end
-
--- wrap = frame com as duas colunas antigas; byColumn mantem a ordem coluna 1 e depois coluna 2
-function VXRework(U, wrap, byColumn)
-    local columns, items = {}, {}
-    for _, col in ipairs(wrap:GetChildren()) do
-        if col:IsA("Frame") then columns[#columns + 1] = col end
-    end
-    table.sort(columns, function(a, b) return a.LayoutOrder < b.LayoutOrder end)
-    for ci, col in ipairs(columns) do
-        for _, c in ipairs(col:GetChildren()) do
-            if c:IsA("GuiObject") then
-                items[#items + 1] = { obj = c, key = (byColumn and ci * 1000000 or 0) + c.LayoutOrder }
-            end
-        end
-    end
-    table.sort(items, function(a, b) return a.key < b.key end)
-
-    local cards = {}
-    for _, it in ipairs(items) do
-        local header, body
-        for _, c in ipairs(it.obj:GetChildren()) do
-            if c:IsA("TextButton") then header = c elseif c:IsA("Frame") then body = c end
-        end
-        if header and body then
-            it.header, it.body = header, body
-            cards[#cards + 1] = it
-        end
-    end
-    if #cards == 0 then return end
-
-    local single = #cards == 1
-    local list = U.mk("Frame", {
-        Size = UDim2.new(0, 112, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
-        LayoutOrder = 1, ZIndex = 44, Visible = not single,
-    }, wrap)
-    U.mk("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 5) }, list)
-    local panel = U.mk("Frame", {
-        Size = single and UDim2.new(1, 0, 0, 0) or UDim2.new(1, -120, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundTransparency = 1, LayoutOrder = 2, ZIndex = 44,
-    }, wrap)
-
-    local entries = {}
-    local function select(entry)
-        for _, e in ipairs(entries) do
-            local on = e == entry
-            e.card.Visible = on
-            e.button.BackgroundColor3 = on and U.colors.Purple or U.cardBg
-            e.name.TextColor3 = on and U.colors.White or U.muted
-            e.state.TextColor3 = on and U.colors.White or U.muted
-        end
-    end
-
-    local order = 0
-    for _, it in ipairs(items) do
-        order = order + 1
-        if not it.header then
-            -- titulo de grupo (SURVIVORS / KILLERS)
-            it.obj.LayoutOrder = order
-            it.obj.Parent = list
-        else
-            local card, header, body = it.obj, it.header, it.body
-            local title, badge, chev
-            for _, c in ipairs(header:GetChildren()) do
-                if c:IsA("TextLabel") then
-                    if c.Size.X.Scale == 1 then title = c
-                    elseif c.Size.X.Offset == 38 then badge = c
-                    else chev = c end
-                end
-            end
-            if chev then chev.Visible = false end
-            if badge then badge.Position = UDim2.new(1, -50, 0.5, -9) end
-            card.Parent = panel
-            card.Visible = false
-            body.Visible = true
-            body:GetPropertyChangedSignal("Visible"):Connect(function()
-                if not body.Visible then body.Visible = true end
-            end)
-            reworkBody(U, body)
-
-            local button = U.mk("TextButton", {
-                Size = UDim2.new(1, 0, 0, 38), BackgroundColor3 = U.cardBg, BackgroundTransparency = 0,
-                Text = "", LayoutOrder = order, ZIndex = 46,
-            }, list)
-            U.corner(button, 9)
-            local name = U.mk("TextLabel", {
-                Size = UDim2.new(1, -14, 0, 18), Position = UDim2.fromOffset(9, 4), FontFace = U.font.Bold,
-                Text = title and title.Text or "?", TextSize = 11, TextColor3 = U.muted,
-                TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 47,
-            }, button)
-            local state = U.mk("TextLabel", {
-                Size = UDim2.new(1, -14, 0, 12), Position = UDim2.fromOffset(9, 21), FontFace = U.font.Regular,
-                Text = "", TextSize = 9, TextColor3 = U.muted,
-                TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 47,
-            }, button)
-            local function refresh()
-                state.Text = (badge and badge.Text == "ON") and "ativo" or "desligado"
-            end
-            if badge then badge:GetPropertyChangedSignal("Text"):Connect(refresh) end
-            refresh()
-
-            local entry = { card = card, button = button, name = name, state = state }
-            entries[#entries + 1] = entry
-            button.MouseButton1Click:Connect(function()
-                select(entry)
-                if U.page then U.page.CanvasPosition = Vector2.new(0, 0) end
-            end)
-        end
-    end
-    for _, col in ipairs(columns) do col:Destroy() end
-    select(entries[1])
-end
-
 do
     local cache = {}
     function VXAnimNum(raw)
@@ -2094,6 +2096,7 @@ local offBtn = mk("TextButton", {
     Text = "Desligar tudo", TextSize = 10, TextColor3 = HOME_COLORS.White, ZIndex = 46,
 }, strip)
 homeCorner(offBtn, 11)
+VXStrip(strip, msgLabel, diagBtn, offBtn, { muted = HOME_MUTED, bright = HOME_COLORS.PurpleBright, red = RED })
 
 local diagBox = mk("TextLabel", {
     Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
@@ -2143,60 +2146,16 @@ local uiSet = {}        -- nome do recurso -> funcao que atualiza o interruptor
 local cardList = {}     -- para atualizar os selos ON/OFF
 
 local function refreshBadges()
-    for i = 1, #cardList do
-        local c = cardList[i]
-        local n = 0
-        for j = 1, #c.features do
-            if S.On[c.features[j]] then n = n + 1 end
-        end
-        c.badge.Text = n > 0 and "ON" or "OFF"
-        c.badge.TextColor3 = n > 0 and HOME_COLORS.White or HOME_MUTED
-        c.badge.BackgroundColor3 = n > 0 and HOME_COLORS.Purple or HOME_COLORS.PurpleDark
-    end
+    VXRefreshCards(cardList, S.On)
+    VXStripCount(msgLabel, S.On)
 end
 
 local function newCard(col, title, features, open)
-    local card = mk("Frame", {
-        Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundColor3 = CARD_BG, LayoutOrder = nextOrder(), ZIndex = 44,
-    }, col)
-    homeCorner(card, 14)
-    mk("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder }, card)
-
-    local header = mk("TextButton", {
-        Size = UDim2.new(1, 0, 0, 38), LayoutOrder = 0, ZIndex = 45, BackgroundTransparency = 1,
-    }, card)
-    mk("TextLabel", {
-        Size = UDim2.new(1, -92, 1, 0), Position = UDim2.fromOffset(12, 0),
-        FontFace = VXFont.Bold, Text = title, TextSize = 13, TextColor3 = HOME_COLORS.White,
-        TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 46,
-    }, header)
-    local badge = mk("TextLabel", {
-        Size = UDim2.fromOffset(38, 18), Position = UDim2.new(1, -62, 0.5, -9),
-        BackgroundTransparency = 0, BackgroundColor3 = HOME_COLORS.PurpleDark,
-        FontFace = VXFont.Bold, Text = "OFF", TextSize = 10, TextColor3 = HOME_MUTED, ZIndex = 46,
-    }, header)
-    homeCorner(badge, 9)
-    local chev = mk("TextLabel", {
-        Size = UDim2.fromOffset(16, 16), Position = UDim2.new(1, -22, 0.5, -8),
-        FontFace = VXFont.Bold, Text = open and "-" or "+", TextSize = 14,
-        TextColor3 = HOME_MUTED, ZIndex = 46,
-    }, header)
-
-    local body = mk("Frame", {
-        Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundTransparency = 1, LayoutOrder = 1, Visible = open, ZIndex = 45,
-    }, card)
-    mk("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder }, body)
-    mk("UIPadding", {
-        PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12), PaddingBottom = UDim.new(0, 8),
-    }, body)
-
-    header.MouseButton1Click:Connect(function()
-        body.Visible = not body.Visible
-        chev.Text = body.Visible and "-" or "+"
-    end)
-    cardList[#cardList + 1] = { features = features, badge = badge }
+    local body, entry = VXNewCard(col, title, features, open, nextOrder(), {
+        card = CARD_BG, muted = HOME_MUTED, white = HOME_COLORS.White,
+        accent = HOME_COLORS.Purple, bright = HOME_COLORS.PurpleBright,
+    })
+    cardList[#cardList + 1] = entry
     return body
 end
 
@@ -2294,7 +2253,7 @@ local function addCycle(body, label, key, options)
     }, row)
     homeCorner(btn, 8)
     homeStroke(btn, HOME_COLORS.PurpleDark, 1, 0.1)
-    local function render() btn.Text = tostring(S[key]) end
+    local function render() btn.Text = tostring(S[key]) .. "  ▼" end
     render()
     VXRefresh[#VXRefresh + 1] = render
     btn.MouseButton1Click:Connect(function()
@@ -2321,15 +2280,18 @@ local function addSlider(body, label, key, min, max, step, suffix)
     local row = newRow(body, 46)
     local decimals = step >= 1 and 0 or (step >= 0.1 and 1 or 2)
     local valueLabel = mk("TextLabel", {
-        Size = UDim2.fromOffset(42, 22), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -24, 0, 3),
+        Size = UDim2.fromOffset(60, 22), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 3),
         FontFace = VXFont.Bold, TextSize = 11, TextColor3 = HOME_COLORS.PurpleBright,
         TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 47,
     }, row)
-    rowLabel(row, label, nil, 96)
+    valueLabel.BackgroundTransparency = 0
+    valueLabel.BackgroundColor3 = ROW_BG
+    homeCorner(valueLabel, 7)
+    rowLabel(row, label, nil, 64)
     -- o rotulo ocupa so a linha de cima
     for _, ch in ipairs(row:GetChildren()) do
         if ch:IsA("TextLabel") and ch ~= valueLabel then
-            ch.Size = UDim2.new(1, -96, 0, 22)
+            ch.Size = UDim2.new(1, -64, 0, 22)
             ch.Position = UDim2.fromOffset(0, 3)
         end
     end
@@ -2370,13 +2332,6 @@ local function addSlider(body, label, key, min, max, step, suffix)
         render()
     end
 
-    VXStepper({ mk = mk, corner = homeCorner, stroke = homeStroke, colors = HOME_COLORS, muted = HOME_MUTED, rowBg = ROW_BG, cardBg = CARD_BG, font = VXFont, page = page }, row, function(dir)
-        local v = math.clamp(math.floor((S[key] + dir * step) / step + 0.5) * step, min, max)
-        S[key] = tonumber(string.format("%.4f", v))
-        render()
-        Combat.save()
-    end)
-
     local hit = mk("TextButton", {
         Size = UDim2.new(1, 0, 0, 28), Position = UDim2.fromOffset(0, 22), ZIndex = 50, BackgroundTransparency = 1,
     }, row)
@@ -2416,11 +2371,22 @@ local function addChips(body, options, sel)
         }, wrap)
         homeCorner(chip, 8)
         local stroke = homeStroke(chip, HOME_COLORS.Purple, 1, 0.3)
+        chip.TextXAlignment = Enum.TextXAlignment.Left
+        mk("UIPadding", { PaddingLeft = UDim.new(0, 24), PaddingRight = UDim.new(0, 4) }, chip)
+        local mark = mk("Frame", {
+            Size = UDim2.fromOffset(9, 9), Position = UDim2.new(0, -16, 0.5, -4),
+            BorderSizePixel = 0, ZIndex = 48,
+        }, chip)
+        homeCorner(mark, 2)
+        local markStroke = homeStroke(mark, HOME_MUTED, 1, 0.3)
         local function render()
             local on = sel[name] == true
-            chip.BackgroundColor3 = on and HOME_COLORS.Purple or ROW_BG
+            chip.BackgroundColor3 = on and HOME_COLORS.PurpleDark or ROW_BG
             chip.TextColor3 = on and HOME_COLORS.White or HOME_MUTED
-            stroke.Transparency = on and 1 or 0.3
+            stroke.Transparency = on and 0.15 or 0.7
+            mark.BackgroundColor3 = HOME_COLORS.PurpleBright
+            mark.BackgroundTransparency = on and 0 or 1
+            markStroke.Transparency = on and 1 or 0.3
         end
         render()
         VXRefresh[#VXRefresh + 1] = render
@@ -2637,7 +2603,6 @@ diagBtn.MouseButton1Click:Connect(function()
     end
 end)
 
-VXRework({ mk = mk, corner = homeCorner, stroke = homeStroke, colors = HOME_COLORS, muted = HOME_MUTED, rowBg = ROW_BG, cardBg = CARD_BG, font = VXFont, page = page }, cols, true)
 refreshBadges()
 updateAimButton()
 end
@@ -5040,6 +5005,7 @@ local offBtn = mk("TextButton", {
     Text = "Desligar tudo", TextSize = 10, TextColor3 = HOME_COLORS.White, ZIndex = 46,
 }, strip)
 homeCorner(offBtn, 11)
+VXStrip(strip, msgLabel, diagBtn, offBtn, { muted = HOME_MUTED, bright = HOME_COLORS.PurpleBright, red = RED })
 
 local diagBox = mk("TextLabel", {
     Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
@@ -5089,60 +5055,16 @@ local uiSet = {}        -- nome do recurso -> funcao que atualiza o interruptor
 local cardList = {}     -- para atualizar os selos ON/OFF
 
 local function refreshBadges()
-    for i = 1, #cardList do
-        local c = cardList[i]
-        local n = 0
-        for j = 1, #c.features do
-            if S.On[c.features[j]] then n = n + 1 end
-        end
-        c.badge.Text = n > 0 and "ON" or "OFF"
-        c.badge.TextColor3 = n > 0 and HOME_COLORS.White or HOME_MUTED
-        c.badge.BackgroundColor3 = n > 0 and HOME_COLORS.Purple or HOME_COLORS.PurpleDark
-    end
+    VXRefreshCards(cardList, S.On)
+    VXStripCount(msgLabel, S.On)
 end
 
 local function newCard(col, title, features, open)
-    local card = mk("Frame", {
-        Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundColor3 = CARD_BG, LayoutOrder = nextOrder(), ZIndex = 44,
-    }, col)
-    homeCorner(card, 14)
-    mk("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder }, card)
-
-    local header = mk("TextButton", {
-        Size = UDim2.new(1, 0, 0, 38), LayoutOrder = 0, ZIndex = 45, BackgroundTransparency = 1,
-    }, card)
-    mk("TextLabel", {
-        Size = UDim2.new(1, -92, 1, 0), Position = UDim2.fromOffset(12, 0),
-        FontFace = VXFont.Bold, Text = title, TextSize = 13, TextColor3 = HOME_COLORS.White,
-        TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 46,
-    }, header)
-    local badge = mk("TextLabel", {
-        Size = UDim2.fromOffset(38, 18), Position = UDim2.new(1, -62, 0.5, -9),
-        BackgroundTransparency = 0, BackgroundColor3 = HOME_COLORS.PurpleDark,
-        FontFace = VXFont.Bold, Text = "OFF", TextSize = 10, TextColor3 = HOME_MUTED, ZIndex = 46,
-    }, header)
-    homeCorner(badge, 9)
-    local chev = mk("TextLabel", {
-        Size = UDim2.fromOffset(16, 16), Position = UDim2.new(1, -22, 0.5, -8),
-        FontFace = VXFont.Bold, Text = open and "-" or "+", TextSize = 14,
-        TextColor3 = HOME_MUTED, ZIndex = 46,
-    }, header)
-
-    local body = mk("Frame", {
-        Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundTransparency = 1, LayoutOrder = 1, Visible = open, ZIndex = 45,
-    }, card)
-    mk("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder }, body)
-    mk("UIPadding", {
-        PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12), PaddingBottom = UDim.new(0, 8),
-    }, body)
-
-    header.MouseButton1Click:Connect(function()
-        body.Visible = not body.Visible
-        chev.Text = body.Visible and "-" or "+"
-    end)
-    cardList[#cardList + 1] = { features = features, badge = badge }
+    local body, entry = VXNewCard(col, title, features, open, nextOrder(), {
+        card = CARD_BG, muted = HOME_MUTED, white = HOME_COLORS.White,
+        accent = HOME_COLORS.Purple, bright = HOME_COLORS.PurpleBright,
+    })
+    cardList[#cardList + 1] = entry
     return body
 end
 
@@ -5240,7 +5162,7 @@ local function addCycle(body, label, key, options)
     }, row)
     homeCorner(btn, 8)
     homeStroke(btn, HOME_COLORS.PurpleDark, 1, 0.1)
-    local function render() btn.Text = tostring(S[key]) end
+    local function render() btn.Text = tostring(S[key]) .. "  ▼" end
     render()
     VXRefresh[#VXRefresh + 1] = render
     btn.MouseButton1Click:Connect(function()
@@ -5267,15 +5189,18 @@ local function addSlider(body, label, key, min, max, step, suffix)
     local row = newRow(body, 46)
     local decimals = step >= 1 and 0 or (step >= 0.1 and 1 or 2)
     local valueLabel = mk("TextLabel", {
-        Size = UDim2.fromOffset(42, 22), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -24, 0, 3),
+        Size = UDim2.fromOffset(60, 22), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 3),
         FontFace = VXFont.Bold, TextSize = 11, TextColor3 = HOME_COLORS.PurpleBright,
         TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 47,
     }, row)
-    rowLabel(row, label, nil, 96)
+    valueLabel.BackgroundTransparency = 0
+    valueLabel.BackgroundColor3 = ROW_BG
+    homeCorner(valueLabel, 7)
+    rowLabel(row, label, nil, 64)
     -- o rotulo ocupa so a linha de cima
     for _, ch in ipairs(row:GetChildren()) do
         if ch:IsA("TextLabel") and ch ~= valueLabel then
-            ch.Size = UDim2.new(1, -96, 0, 22)
+            ch.Size = UDim2.new(1, -64, 0, 22)
             ch.Position = UDim2.fromOffset(0, 3)
         end
     end
@@ -5316,13 +5241,6 @@ local function addSlider(body, label, key, min, max, step, suffix)
         render()
     end
 
-    VXStepper({ mk = mk, corner = homeCorner, stroke = homeStroke, colors = HOME_COLORS, muted = HOME_MUTED, rowBg = ROW_BG, cardBg = CARD_BG, font = VXFont, page = page }, row, function(dir)
-        local v = math.clamp(math.floor((S[key] + dir * step) / step + 0.5) * step, min, max)
-        S[key] = tonumber(string.format("%.4f", v))
-        render()
-        Visuals.save()
-    end)
-
     local hit = mk("TextButton", {
         Size = UDim2.new(1, 0, 0, 28), Position = UDim2.fromOffset(0, 22), ZIndex = 50, BackgroundTransparency = 1,
     }, row)
@@ -5362,11 +5280,22 @@ local function addChips(body, options, sel)
         }, wrap)
         homeCorner(chip, 8)
         local stroke = homeStroke(chip, HOME_COLORS.Purple, 1, 0.3)
+        chip.TextXAlignment = Enum.TextXAlignment.Left
+        mk("UIPadding", { PaddingLeft = UDim.new(0, 24), PaddingRight = UDim.new(0, 4) }, chip)
+        local mark = mk("Frame", {
+            Size = UDim2.fromOffset(9, 9), Position = UDim2.new(0, -16, 0.5, -4),
+            BorderSizePixel = 0, ZIndex = 48,
+        }, chip)
+        homeCorner(mark, 2)
+        local markStroke = homeStroke(mark, HOME_MUTED, 1, 0.3)
         local function render()
             local on = sel[name] == true
-            chip.BackgroundColor3 = on and HOME_COLORS.Purple or ROW_BG
+            chip.BackgroundColor3 = on and HOME_COLORS.PurpleDark or ROW_BG
             chip.TextColor3 = on and HOME_COLORS.White or HOME_MUTED
-            stroke.Transparency = on and 1 or 0.3
+            stroke.Transparency = on and 0.15 or 0.7
+            mark.BackgroundColor3 = HOME_COLORS.PurpleBright
+            mark.BackgroundTransparency = on and 0 or 1
+            markStroke.Transparency = on and 1 or 0.3
         end
         render()
         VXRefresh[#VXRefresh + 1] = render
@@ -5774,7 +5703,6 @@ diagBtn.MouseButton1Click:Connect(function()
     end
 end)
 
-VXRework({ mk = mk, corner = homeCorner, stroke = homeStroke, colors = HOME_COLORS, muted = HOME_MUTED, rowBg = ROW_BG, cardBg = CARD_BG, font = VXFont, page = page }, cols, true)
 refreshBadges()
 end
 Visuals.__buildUI()
@@ -11137,6 +11065,7 @@ local offBtn = mk("TextButton", {
     Text = "Desligar tudo", TextSize = 10, TextColor3 = HOME_COLORS.White, ZIndex = 46,
 }, strip)
 homeCorner(offBtn, 11)
+VXStrip(strip, msgLabel, diagBtn, offBtn, { muted = HOME_MUTED, bright = HOME_COLORS.PurpleBright, red = RED })
 
 local diagBox = mk("TextLabel", {
     Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
@@ -11159,16 +11088,8 @@ local renderers = {}    -- funcoes que redesenham controles a partir de S
 local cardList = {}     -- para atualizar os selos ON/OFF
 
 local function refreshBadges()
-    for i = 1, #cardList do
-        local c = cardList[i]
-        local n = 0
-        for j = 1, #c.features do
-            if S.On[c.features[j]] then n = n + 1 end
-        end
-        c.badge.Text = n > 0 and "ON" or "OFF"
-        c.badge.TextColor3 = n > 0 and HOME_COLORS.White or HOME_MUTED
-        c.badge.BackgroundColor3 = n > 0 and HOME_COLORS.Purple or HOME_COLORS.PurpleDark
-    end
+    VXRefreshCards(cardList, S.On)
+    VXStripCount(msgLabel, S.On)
 end
 
 local function refreshAll()
@@ -11179,47 +11100,11 @@ local function refreshAll()
 end
 
 local function newCard(col, title, features, open)
-    local card = mk("Frame", {
-        Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundColor3 = CARD_BG, LayoutOrder = nextOrder(), ZIndex = 44,
-    }, col)
-    homeCorner(card, 14)
-    mk("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder }, card)
-
-    local header = mk("TextButton", {
-        Size = UDim2.new(1, 0, 0, 38), LayoutOrder = 0, ZIndex = 45, BackgroundTransparency = 1,
-    }, card)
-    mk("TextLabel", {
-        Size = UDim2.new(1, -92, 1, 0), Position = UDim2.fromOffset(12, 0),
-        FontFace = VXFont.Bold, Text = title, TextSize = 13, TextColor3 = HOME_COLORS.White,
-        TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 46,
-    }, header)
-    local badge = mk("TextLabel", {
-        Size = UDim2.fromOffset(38, 18), Position = UDim2.new(1, -62, 0.5, -9),
-        BackgroundTransparency = 0, BackgroundColor3 = HOME_COLORS.PurpleDark,
-        FontFace = VXFont.Bold, Text = "OFF", TextSize = 10, TextColor3 = HOME_MUTED, ZIndex = 46,
-    }, header)
-    homeCorner(badge, 9)
-    local chev = mk("TextLabel", {
-        Size = UDim2.fromOffset(16, 16), Position = UDim2.new(1, -22, 0.5, -8),
-        FontFace = VXFont.Bold, Text = open and "-" or "+", TextSize = 14,
-        TextColor3 = HOME_MUTED, ZIndex = 46,
-    }, header)
-
-    local body = mk("Frame", {
-        Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundTransparency = 1, LayoutOrder = 1, Visible = open, ZIndex = 45,
-    }, card)
-    mk("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder }, body)
-    mk("UIPadding", {
-        PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12), PaddingBottom = UDim.new(0, 8),
-    }, body)
-
-    header.MouseButton1Click:Connect(function()
-        body.Visible = not body.Visible
-        chev.Text = body.Visible and "-" or "+"
-    end)
-    cardList[#cardList + 1] = { features = features, badge = badge }
+    local body, entry = VXNewCard(col, title, features, open, nextOrder(), {
+        card = CARD_BG, muted = HOME_MUTED, white = HOME_COLORS.White,
+        accent = HOME_COLORS.Purple, bright = HOME_COLORS.PurpleBright,
+    })
+    cardList[#cardList + 1] = entry
     return body
 end
 
@@ -11319,7 +11204,7 @@ local function addCycle(body, label, key, options)
     }, row)
     homeCorner(btn, 8)
     homeStroke(btn, HOME_COLORS.PurpleDark, 1, 0.1)
-    local function render() btn.Text = tostring(S[key]) end
+    local function render() btn.Text = tostring(S[key]) .. "  ▼" end
     render()
     VXRefresh[#VXRefresh + 1] = render
     renderers[#renderers + 1] = render
@@ -11347,15 +11232,18 @@ local function addSlider(body, label, key, min, max, step, suffix)
     local row = newRow(body, 46)
     local decimals = step >= 1 and 0 or (step >= 0.1 and 1 or 2)
     local valueLabel = mk("TextLabel", {
-        Size = UDim2.fromOffset(42, 22), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -24, 0, 3),
+        Size = UDim2.fromOffset(60, 22), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 3),
         FontFace = VXFont.Bold, TextSize = 11, TextColor3 = HOME_COLORS.PurpleBright,
         TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 47,
     }, row)
-    rowLabel(row, label, nil, 96)
+    valueLabel.BackgroundTransparency = 0
+    valueLabel.BackgroundColor3 = ROW_BG
+    homeCorner(valueLabel, 7)
+    rowLabel(row, label, nil, 64)
     -- o rotulo ocupa so a linha de cima
     for _, ch in ipairs(row:GetChildren()) do
         if ch:IsA("TextLabel") and ch ~= valueLabel then
-            ch.Size = UDim2.new(1, -96, 0, 22)
+            ch.Size = UDim2.new(1, -64, 0, 22)
             ch.Position = UDim2.fromOffset(0, 3)
         end
     end
@@ -11397,13 +11285,6 @@ local function addSlider(body, label, key, min, max, step, suffix)
         render()
     end
 
-    VXStepper({ mk = mk, corner = homeCorner, stroke = homeStroke, colors = HOME_COLORS, muted = HOME_MUTED, rowBg = ROW_BG, cardBg = CARD_BG, font = VXFont, page = page }, row, function(dir)
-        local v = math.clamp(math.floor((S[key] + dir * step) / step + 0.5) * step, min, max)
-        S[key] = tonumber(string.format("%.4f", v))
-        render()
-        Survivor.save()
-    end)
-
     local hit = mk("TextButton", {
         Size = UDim2.new(1, 0, 0, 28), Position = UDim2.fromOffset(0, 22), ZIndex = 50, BackgroundTransparency = 1,
     }, row)
@@ -11443,11 +11324,22 @@ local function addChips(body, options, sel)
         }, wrap)
         homeCorner(chip, 8)
         local stroke = homeStroke(chip, HOME_COLORS.Purple, 1, 0.3)
+        chip.TextXAlignment = Enum.TextXAlignment.Left
+        mk("UIPadding", { PaddingLeft = UDim.new(0, 24), PaddingRight = UDim.new(0, 4) }, chip)
+        local mark = mk("Frame", {
+            Size = UDim2.fromOffset(9, 9), Position = UDim2.new(0, -16, 0.5, -4),
+            BorderSizePixel = 0, ZIndex = 48,
+        }, chip)
+        homeCorner(mark, 2)
+        local markStroke = homeStroke(mark, HOME_MUTED, 1, 0.3)
         local function render()
             local on = sel[name] == true
-            chip.BackgroundColor3 = on and HOME_COLORS.Purple or ROW_BG
+            chip.BackgroundColor3 = on and HOME_COLORS.PurpleDark or ROW_BG
             chip.TextColor3 = on and HOME_COLORS.White or HOME_MUTED
-            stroke.Transparency = on and 1 or 0.3
+            stroke.Transparency = on and 0.15 or 0.7
+            mark.BackgroundColor3 = HOME_COLORS.PurpleBright
+            mark.BackgroundTransparency = on and 0 or 1
+            markStroke.Transparency = on and 1 or 0.3
         end
         render()
         VXRefresh[#VXRefresh + 1] = render
@@ -11548,8 +11440,7 @@ local function showTab(name)
     for n, fr in pairs(subpages) do fr.Visible = (n == name) end
     for n, b in pairs(pillBtns) do
         local on = n == name
-        b.BackgroundTransparency = on and 0 or 1
-        b.TextColor3 = on and HOME_COLORS.White or HOME_MUTED
+        VXTabSelect(b, on, HOME_COLORS.White, HOME_MUTED)
     end
     Survivor.__tab = name
 end
@@ -11590,9 +11481,6 @@ for _, tab in ipairs(tabList) do
     end
 end
 if tabList[1] then showTab(tabList[1].name) end
-for _, wrap in pairs(subpages) do
-    VXRework({ mk = mk, corner = homeCorner, stroke = homeStroke, colors = HOME_COLORS, muted = HOME_MUTED, rowBg = ROW_BG, cardBg = CARD_BG, font = VXFont, page = page }, wrap, false)
-end
 
 ----------------------------------------------------------------
 -- Ligacoes com o motor
@@ -13736,6 +13624,7 @@ local offBtn = mk("TextButton", {
     Text = "Desligar tudo", TextSize = 10, TextColor3 = HOME_COLORS.White, ZIndex = 46,
 }, strip)
 homeCorner(offBtn, 11)
+VXStrip(strip, msgLabel, diagBtn, offBtn, { muted = HOME_MUTED, bright = HOME_COLORS.PurpleBright, red = RED })
 
 local diagBox = mk("TextLabel", {
     Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
@@ -13758,16 +13647,8 @@ local renderers = {}    -- funcoes que redesenham controles a partir de S
 local cardList = {}     -- para atualizar os selos ON/OFF
 
 local function refreshBadges()
-    for i = 1, #cardList do
-        local c = cardList[i]
-        local n = 0
-        for j = 1, #c.features do
-            if S.On[c.features[j]] then n = n + 1 end
-        end
-        c.badge.Text = n > 0 and "ON" or "OFF"
-        c.badge.TextColor3 = n > 0 and HOME_COLORS.White or HOME_MUTED
-        c.badge.BackgroundColor3 = n > 0 and HOME_COLORS.Purple or HOME_COLORS.PurpleDark
-    end
+    VXRefreshCards(cardList, S.On)
+    VXStripCount(msgLabel, S.On)
 end
 
 local function refreshAll()
@@ -13778,47 +13659,11 @@ local function refreshAll()
 end
 
 local function newCard(col, title, features, open)
-    local card = mk("Frame", {
-        Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundColor3 = CARD_BG, LayoutOrder = nextOrder(), ZIndex = 44,
-    }, col)
-    homeCorner(card, 14)
-    mk("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder }, card)
-
-    local header = mk("TextButton", {
-        Size = UDim2.new(1, 0, 0, 38), LayoutOrder = 0, ZIndex = 45, BackgroundTransparency = 1,
-    }, card)
-    mk("TextLabel", {
-        Size = UDim2.new(1, -92, 1, 0), Position = UDim2.fromOffset(12, 0),
-        FontFace = VXFont.Bold, Text = title, TextSize = 13, TextColor3 = HOME_COLORS.White,
-        TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 46,
-    }, header)
-    local badge = mk("TextLabel", {
-        Size = UDim2.fromOffset(38, 18), Position = UDim2.new(1, -62, 0.5, -9),
-        BackgroundTransparency = 0, BackgroundColor3 = HOME_COLORS.PurpleDark,
-        FontFace = VXFont.Bold, Text = "OFF", TextSize = 10, TextColor3 = HOME_MUTED, ZIndex = 46,
-    }, header)
-    homeCorner(badge, 9)
-    local chev = mk("TextLabel", {
-        Size = UDim2.fromOffset(16, 16), Position = UDim2.new(1, -22, 0.5, -8),
-        FontFace = VXFont.Bold, Text = open and "-" or "+", TextSize = 14,
-        TextColor3 = HOME_MUTED, ZIndex = 46,
-    }, header)
-
-    local body = mk("Frame", {
-        Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundTransparency = 1, LayoutOrder = 1, Visible = open, ZIndex = 45,
-    }, card)
-    mk("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder }, body)
-    mk("UIPadding", {
-        PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12), PaddingBottom = UDim.new(0, 8),
-    }, body)
-
-    header.MouseButton1Click:Connect(function()
-        body.Visible = not body.Visible
-        chev.Text = body.Visible and "-" or "+"
-    end)
-    cardList[#cardList + 1] = { features = features, badge = badge }
+    local body, entry = VXNewCard(col, title, features, open, nextOrder(), {
+        card = CARD_BG, muted = HOME_MUTED, white = HOME_COLORS.White,
+        accent = HOME_COLORS.Purple, bright = HOME_COLORS.PurpleBright,
+    })
+    cardList[#cardList + 1] = entry
     return body
 end
 
@@ -13918,7 +13763,7 @@ local function addCycle(body, label, key, options)
     }, row)
     homeCorner(btn, 8)
     homeStroke(btn, HOME_COLORS.PurpleDark, 1, 0.1)
-    local function render() btn.Text = tostring(S[key]) end
+    local function render() btn.Text = tostring(S[key]) .. "  ▼" end
     render()
     VXRefresh[#VXRefresh + 1] = render
     renderers[#renderers + 1] = render
@@ -13946,15 +13791,18 @@ local function addSlider(body, label, key, min, max, step, suffix)
     local row = newRow(body, 46)
     local decimals = step >= 1 and 0 or (step >= 0.1 and 1 or 2)
     local valueLabel = mk("TextLabel", {
-        Size = UDim2.fromOffset(42, 22), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -24, 0, 3),
+        Size = UDim2.fromOffset(60, 22), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 3),
         FontFace = VXFont.Bold, TextSize = 11, TextColor3 = HOME_COLORS.PurpleBright,
         TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 47,
     }, row)
-    rowLabel(row, label, nil, 96)
+    valueLabel.BackgroundTransparency = 0
+    valueLabel.BackgroundColor3 = ROW_BG
+    homeCorner(valueLabel, 7)
+    rowLabel(row, label, nil, 64)
     -- o rotulo ocupa so a linha de cima
     for _, ch in ipairs(row:GetChildren()) do
         if ch:IsA("TextLabel") and ch ~= valueLabel then
-            ch.Size = UDim2.new(1, -96, 0, 22)
+            ch.Size = UDim2.new(1, -64, 0, 22)
             ch.Position = UDim2.fromOffset(0, 3)
         end
     end
@@ -13996,13 +13844,6 @@ local function addSlider(body, label, key, min, max, step, suffix)
         render()
     end
 
-    VXStepper({ mk = mk, corner = homeCorner, stroke = homeStroke, colors = HOME_COLORS, muted = HOME_MUTED, rowBg = ROW_BG, cardBg = CARD_BG, font = VXFont, page = page }, row, function(dir)
-        local v = math.clamp(math.floor((S[key] + dir * step) / step + 0.5) * step, min, max)
-        S[key] = tonumber(string.format("%.4f", v))
-        render()
-        Killer.save()
-    end)
-
     local hit = mk("TextButton", {
         Size = UDim2.new(1, 0, 0, 28), Position = UDim2.fromOffset(0, 22), ZIndex = 50, BackgroundTransparency = 1,
     }, row)
@@ -14042,11 +13883,22 @@ local function addChips(body, options, sel)
         }, wrap)
         homeCorner(chip, 8)
         local stroke = homeStroke(chip, HOME_COLORS.Purple, 1, 0.3)
+        chip.TextXAlignment = Enum.TextXAlignment.Left
+        mk("UIPadding", { PaddingLeft = UDim.new(0, 24), PaddingRight = UDim.new(0, 4) }, chip)
+        local mark = mk("Frame", {
+            Size = UDim2.fromOffset(9, 9), Position = UDim2.new(0, -16, 0.5, -4),
+            BorderSizePixel = 0, ZIndex = 48,
+        }, chip)
+        homeCorner(mark, 2)
+        local markStroke = homeStroke(mark, HOME_MUTED, 1, 0.3)
         local function render()
             local on = sel[name] == true
-            chip.BackgroundColor3 = on and HOME_COLORS.Purple or ROW_BG
+            chip.BackgroundColor3 = on and HOME_COLORS.PurpleDark or ROW_BG
             chip.TextColor3 = on and HOME_COLORS.White or HOME_MUTED
-            stroke.Transparency = on and 1 or 0.3
+            stroke.Transparency = on and 0.15 or 0.7
+            mark.BackgroundColor3 = HOME_COLORS.PurpleBright
+            mark.BackgroundTransparency = on and 0 or 1
+            markStroke.Transparency = on and 1 or 0.3
         end
         render()
         VXRefresh[#VXRefresh + 1] = render
@@ -14147,8 +13999,7 @@ local function showTab(name)
     for n, fr in pairs(subpages) do fr.Visible = (n == name) end
     for n, b in pairs(pillBtns) do
         local on = n == name
-        b.BackgroundTransparency = on and 0 or 1
-        b.TextColor3 = on and HOME_COLORS.White or HOME_MUTED
+        VXTabSelect(b, on, HOME_COLORS.White, HOME_MUTED)
     end
     Killer.__tab = name
 end
@@ -14189,9 +14040,6 @@ for _, tab in ipairs(tabList) do
     end
 end
 if tabList[1] then showTab(tabList[1].name) end
-for _, wrap in pairs(subpages) do
-    VXRework({ mk = mk, corner = homeCorner, stroke = homeStroke, colors = HOME_COLORS, muted = HOME_MUTED, rowBg = ROW_BG, cardBg = CARD_BG, font = VXFont, page = page }, wrap, false)
-end
 
 ----------------------------------------------------------------
 -- Ligacoes com o motor
@@ -16790,6 +16638,7 @@ local offBtn = mk("TextButton", {
     Text = "Desligar tudo", TextSize = 10, TextColor3 = HOME_COLORS.White, ZIndex = 46,
 }, strip)
 homeCorner(offBtn, 11)
+VXStrip(strip, msgLabel, diagBtn, offBtn, { muted = HOME_MUTED, bright = HOME_COLORS.PurpleBright, red = RED })
 
 local diagBox = mk("TextLabel", {
     Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
@@ -16812,16 +16661,8 @@ local renderers = {}    -- funcoes que redesenham controles a partir de S
 local cardList = {}     -- para atualizar os selos ON/OFF
 
 local function refreshBadges()
-    for i = 1, #cardList do
-        local c = cardList[i]
-        local n = 0
-        for j = 1, #c.features do
-            if S.On[c.features[j]] then n = n + 1 end
-        end
-        c.badge.Text = n > 0 and "ON" or "OFF"
-        c.badge.TextColor3 = n > 0 and HOME_COLORS.White or HOME_MUTED
-        c.badge.BackgroundColor3 = n > 0 and HOME_COLORS.Purple or HOME_COLORS.PurpleDark
-    end
+    VXRefreshCards(cardList, S.On)
+    VXStripCount(msgLabel, S.On)
 end
 
 local function refreshAll()
@@ -16832,47 +16673,11 @@ local function refreshAll()
 end
 
 local function newCard(col, title, features, open)
-    local card = mk("Frame", {
-        Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundColor3 = CARD_BG, LayoutOrder = nextOrder(), ZIndex = 44,
-    }, col)
-    homeCorner(card, 14)
-    mk("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder }, card)
-
-    local header = mk("TextButton", {
-        Size = UDim2.new(1, 0, 0, 38), LayoutOrder = 0, ZIndex = 45, BackgroundTransparency = 1,
-    }, card)
-    mk("TextLabel", {
-        Size = UDim2.new(1, -92, 1, 0), Position = UDim2.fromOffset(12, 0),
-        FontFace = VXFont.Bold, Text = title, TextSize = 13, TextColor3 = HOME_COLORS.White,
-        TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 46,
-    }, header)
-    local badge = mk("TextLabel", {
-        Size = UDim2.fromOffset(38, 18), Position = UDim2.new(1, -62, 0.5, -9),
-        BackgroundTransparency = 0, BackgroundColor3 = HOME_COLORS.PurpleDark,
-        FontFace = VXFont.Bold, Text = "OFF", TextSize = 10, TextColor3 = HOME_MUTED, ZIndex = 46,
-    }, header)
-    homeCorner(badge, 9)
-    local chev = mk("TextLabel", {
-        Size = UDim2.fromOffset(16, 16), Position = UDim2.new(1, -22, 0.5, -8),
-        FontFace = VXFont.Bold, Text = open and "-" or "+", TextSize = 14,
-        TextColor3 = HOME_MUTED, ZIndex = 46,
-    }, header)
-
-    local body = mk("Frame", {
-        Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundTransparency = 1, LayoutOrder = 1, Visible = open, ZIndex = 45,
-    }, card)
-    mk("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder }, body)
-    mk("UIPadding", {
-        PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12), PaddingBottom = UDim.new(0, 8),
-    }, body)
-
-    header.MouseButton1Click:Connect(function()
-        body.Visible = not body.Visible
-        chev.Text = body.Visible and "-" or "+"
-    end)
-    cardList[#cardList + 1] = { features = features, badge = badge }
+    local body, entry = VXNewCard(col, title, features, open, nextOrder(), {
+        card = CARD_BG, muted = HOME_MUTED, white = HOME_COLORS.White,
+        accent = HOME_COLORS.Purple, bright = HOME_COLORS.PurpleBright,
+    })
+    cardList[#cardList + 1] = entry
     return body
 end
 
@@ -16972,7 +16777,7 @@ local function addCycle(body, label, key, options)
     }, row)
     homeCorner(btn, 8)
     homeStroke(btn, HOME_COLORS.PurpleDark, 1, 0.1)
-    local function render() btn.Text = tostring(S[key]) end
+    local function render() btn.Text = tostring(S[key]) .. "  ▼" end
     render()
     VXRefresh[#VXRefresh + 1] = render
     renderers[#renderers + 1] = render
@@ -17000,15 +16805,18 @@ local function addSlider(body, label, key, min, max, step, suffix)
     local row = newRow(body, 46)
     local decimals = step >= 1 and 0 or (step >= 0.1 and 1 or 2)
     local valueLabel = mk("TextLabel", {
-        Size = UDim2.fromOffset(42, 22), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -24, 0, 3),
+        Size = UDim2.fromOffset(60, 22), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 3),
         FontFace = VXFont.Bold, TextSize = 11, TextColor3 = HOME_COLORS.PurpleBright,
         TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 47,
     }, row)
-    rowLabel(row, label, nil, 96)
+    valueLabel.BackgroundTransparency = 0
+    valueLabel.BackgroundColor3 = ROW_BG
+    homeCorner(valueLabel, 7)
+    rowLabel(row, label, nil, 64)
     -- o rotulo ocupa so a linha de cima
     for _, ch in ipairs(row:GetChildren()) do
         if ch:IsA("TextLabel") and ch ~= valueLabel then
-            ch.Size = UDim2.new(1, -96, 0, 22)
+            ch.Size = UDim2.new(1, -64, 0, 22)
             ch.Position = UDim2.fromOffset(0, 3)
         end
     end
@@ -17050,13 +16858,6 @@ local function addSlider(body, label, key, min, max, step, suffix)
         render()
     end
 
-    VXStepper({ mk = mk, corner = homeCorner, stroke = homeStroke, colors = HOME_COLORS, muted = HOME_MUTED, rowBg = ROW_BG, cardBg = CARD_BG, font = VXFont, page = page }, row, function(dir)
-        local v = math.clamp(math.floor((S[key] + dir * step) / step + 0.5) * step, min, max)
-        S[key] = tonumber(string.format("%.4f", v))
-        render()
-        Misc.save()
-    end)
-
     local hit = mk("TextButton", {
         Size = UDim2.new(1, 0, 0, 28), Position = UDim2.fromOffset(0, 22), ZIndex = 50, BackgroundTransparency = 1,
     }, row)
@@ -17096,11 +16897,22 @@ local function addChips(body, options, sel)
         }, wrap)
         homeCorner(chip, 8)
         local stroke = homeStroke(chip, HOME_COLORS.Purple, 1, 0.3)
+        chip.TextXAlignment = Enum.TextXAlignment.Left
+        mk("UIPadding", { PaddingLeft = UDim.new(0, 24), PaddingRight = UDim.new(0, 4) }, chip)
+        local mark = mk("Frame", {
+            Size = UDim2.fromOffset(9, 9), Position = UDim2.new(0, -16, 0.5, -4),
+            BorderSizePixel = 0, ZIndex = 48,
+        }, chip)
+        homeCorner(mark, 2)
+        local markStroke = homeStroke(mark, HOME_MUTED, 1, 0.3)
         local function render()
             local on = sel[name] == true
-            chip.BackgroundColor3 = on and HOME_COLORS.Purple or ROW_BG
+            chip.BackgroundColor3 = on and HOME_COLORS.PurpleDark or ROW_BG
             chip.TextColor3 = on and HOME_COLORS.White or HOME_MUTED
-            stroke.Transparency = on and 1 or 0.3
+            stroke.Transparency = on and 0.15 or 0.7
+            mark.BackgroundColor3 = HOME_COLORS.PurpleBright
+            mark.BackgroundTransparency = on and 0 or 1
+            markStroke.Transparency = on and 1 or 0.3
         end
         render()
         VXRefresh[#VXRefresh + 1] = render
@@ -17201,8 +17013,7 @@ local function showTab(name)
     for n, fr in pairs(subpages) do fr.Visible = (n == name) end
     for n, b in pairs(pillBtns) do
         local on = n == name
-        b.BackgroundTransparency = on and 0 or 1
-        b.TextColor3 = on and HOME_COLORS.White or HOME_MUTED
+        VXTabSelect(b, on, HOME_COLORS.White, HOME_MUTED)
     end
     Misc.__tab = name
 end
@@ -17243,9 +17054,6 @@ for _, tab in ipairs(tabList) do
     end
 end
 if tabList[1] then showTab(tabList[1].name) end
-for _, wrap in pairs(subpages) do
-    VXRework({ mk = mk, corner = homeCorner, stroke = homeStroke, colors = HOME_COLORS, muted = HOME_MUTED, rowBg = ROW_BG, cardBg = CARD_BG, font = VXFont, page = page }, wrap, false)
-end
 
 ----------------------------------------------------------------
 -- Ligacoes com o motor
@@ -17639,7 +17447,7 @@ Misc.__buildUI()
     local function showTab(name)
         for n, frame in pairs(tabs) do frame.Visible = n == name end
         for n, b in pairs(tabButtons) do
-            b.BackgroundTransparency = n == name and 0 or 1
+            VXTabSelect(b, n == name, HOME_COLORS.White, HOME_MUTED)
         end
         page.CanvasPosition = Vector2.new(0, 0)
     end
