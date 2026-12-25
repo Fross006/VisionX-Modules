@@ -192,6 +192,295 @@ function VXTabSelect(button, on, white, muted)
     if u then u.Visible = on end
 end
 
+-- ===== Componentes compartilhados pelas 5 abas =====
+function VXMk(class, props, parent)
+    local o = Instance.new(class)
+    if o:IsA("GuiObject") then
+        o.BorderSizePixel = 0
+        if class == "TextButton" then
+            o.AutoButtonColor = false
+            o.Text = ""
+        elseif class == "TextLabel" then
+            o.BackgroundTransparency = 1
+            o.Text = ""
+        end
+    end
+    for k, v in pairs(props) do o[k] = v end
+    o.Parent = parent
+    return o
+end
+
+function VXKit(env)
+    local mk, S, uiSet, renderers = VXMk, env.S, env.uiSet, env.renderers
+    local nextOrder, cardList, page = env.nextOrder, env.cardList, env.page
+    local msgLabel, UserInputService = env.msgLabel, env.input
+    local homeCorner, homeStroke, homeTween = env.corner, env.stroke, env.tween
+    local HOME_COLORS, HOME_MUTED = env.colors, env.muted
+    local CARD_BG, ROW_BG, LINE, OFF_TRACK = env.card, env.row, env.line, env.track
+
+    local function newCard(col, title, features, open)
+        local body, entry = VXNewCard(col, title, features, open, nextOrder(), {
+            card = CARD_BG, muted = HOME_MUTED, white = HOME_COLORS.White,
+            accent = HOME_COLORS.Purple, bright = HOME_COLORS.PurpleBright,
+        })
+        cardList[#cardList + 1] = entry
+        return body
+    end
+
+    local function refreshBadges()
+        VXRefreshCards(cardList, S.On)
+        VXStripCount(msgLabel, S.On)
+    end
+
+    local function newRow(body, height)
+        local row = mk("Frame", {
+            Size = UDim2.new(1, 0, 0, height), BackgroundTransparency = 1,
+            LayoutOrder = nextOrder(), ZIndex = 46,
+        }, body)
+        mk("Frame", {
+            Size = UDim2.new(1, 0, 0, 1), BackgroundColor3 = LINE, BackgroundTransparency = 0.45, ZIndex = 46,
+        }, row)
+        return row
+    end
+
+    local function rowLabel(row, text, desc, rightPad)
+        mk("TextLabel", {
+            Size = UDim2.new(1, -(rightPad or 52), 0, desc and 20 or 36),
+            Position = UDim2.fromOffset(0, desc and 4 or 0),
+            FontFace = VXFont.Medium, Text = text, TextSize = 11, TextColor3 = HOME_COLORS.White,
+            TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 47,
+        }, row)
+        if desc then
+            mk("TextLabel", {
+                Size = UDim2.new(1, -(rightPad or 52), 0, 14), Position = UDim2.fromOffset(0, 22),
+                FontFace = VXFont.Regular, Text = desc, TextSize = 9, TextColor3 = HOME_MUTED,
+                TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 47,
+            }, row)
+        end
+    end
+
+    local function makeSwitch(row)
+        local sw = mk("Frame", {
+            Size = UDim2.fromOffset(36, 20), AnchorPoint = Vector2.new(1, 0.5),
+            Position = UDim2.new(1, 0, 0.5, 0), BackgroundColor3 = OFF_TRACK, ZIndex = 47,
+        }, row)
+        homeCorner(sw, 10)
+        local knob = mk("Frame", {
+            Size = UDim2.fromOffset(14, 14), Position = UDim2.new(0, 3, 0.5, -7),
+            BackgroundColor3 = HOME_MUTED, ZIndex = 48,
+        }, sw)
+        homeCorner(knob, 7)
+        return function(on)
+            homeTween(sw, 0.12, { BackgroundColor3 = on and HOME_COLORS.Purple or OFF_TRACK })
+            homeTween(knob, 0.12, {
+                Position = on and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7),
+                BackgroundColor3 = on and HOME_COLORS.White or HOME_MUTED,
+            })
+        end
+    end
+
+    local function rowButton(row)
+        return mk("TextButton", { Size = UDim2.fromScale(1, 1), ZIndex = 49, BackgroundTransparency = 1 }, row)
+    end
+
+    local function addFeature(body, label, name, desc)
+        local row = newRow(body, desc and 40 or 36)
+        rowLabel(row, label, desc)
+        local setVisual = makeSwitch(row)
+        if env.multi then
+            uiSet[name] = uiSet[name] or {}
+            table.insert(uiSet[name], setVisual)
+        else
+            uiSet[name] = setVisual
+        end
+        setVisual(S.On[name] or false)
+        VXRefresh[#VXRefresh + 1] = function() setVisual(S.On[name] or false) end
+        rowButton(row).MouseButton1Click:Connect(function()
+            env.toggle(name, not (S.On[name] or false))
+        end)
+    end
+
+    local function addSetting(body, label, key, desc, onChange)
+        local row = newRow(body, desc and 40 or 36)
+        rowLabel(row, label, desc)
+        local setVisual = makeSwitch(row)
+        setVisual(S[key] and true or false)
+        local shown = S[key]
+        VXRefresh[#VXRefresh + 1] = function()
+            setVisual(S[key] and true or false)
+            if onChange and shown ~= S[key] then shown = S[key] onChange(S[key]) end
+        end
+        if renderers then renderers[#renderers + 1] = function() setVisual(S[key] and true or false) end end
+        rowButton(row).MouseButton1Click:Connect(function()
+            S[key] = not S[key]
+            setVisual(S[key])
+            if onChange then onChange(S[key]) end
+            env.save()
+        end)
+    end
+
+    local function addCycle(body, label, key, options)
+        local row = newRow(body, 36)
+        rowLabel(row, label, nil, 112)
+        local btn = mk("TextButton", {
+            Size = UDim2.fromOffset(104, 24), AnchorPoint = Vector2.new(1, 0.5),
+            Position = UDim2.new(1, 0, 0.5, 0), BackgroundColor3 = ROW_BG,
+            FontFace = VXFont.Bold, TextSize = 10, TextColor3 = HOME_COLORS.PurpleBright, ZIndex = 48,
+        }, row)
+        homeCorner(btn, 8)
+        homeStroke(btn, HOME_COLORS.PurpleDark, 1, 0.1)
+        local function render() btn.Text = tostring(S[key]) .. "  ▼" end
+        render()
+        VXRefresh[#VXRefresh + 1] = render
+        if renderers then renderers[#renderers + 1] = render end
+        btn.MouseButton1Click:Connect(function()
+            local idx = 1
+            for i = 1, #options do
+                if options[i] == S[key] then idx = i break end
+            end
+            S[key] = options[(idx % #options) + 1]
+            render()
+            env.save()
+        end)
+    end
+
+    -- slider (arrastar com dedo ou mouse)
+    local activeSlider
+    UserInputService.InputChanged:Connect(function(input)
+        if activeSlider and (input.UserInputType == Enum.UserInputType.MouseMovement
+            or input.UserInputType == Enum.UserInputType.Touch) then
+            activeSlider(input.Position.X)
+        end
+    end)
+
+    local function addSlider(body, label, key, min, max, step, suffix)
+        local row = newRow(body, 46)
+        local decimals = step >= 1 and 0 or (step >= 0.1 and 1 or 2)
+        local valueLabel = mk("TextLabel", {
+            Size = UDim2.fromOffset(60, 22), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 3),
+            FontFace = VXFont.Bold, TextSize = 11, TextColor3 = HOME_COLORS.PurpleBright,
+            TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 47,
+        }, row)
+        valueLabel.BackgroundTransparency = 0
+        valueLabel.BackgroundColor3 = ROW_BG
+        homeCorner(valueLabel, 7)
+        rowLabel(row, label, nil, 64)
+        -- o rotulo ocupa so a linha de cima
+        for _, ch in ipairs(row:GetChildren()) do
+            if ch:IsA("TextLabel") and ch ~= valueLabel then
+                ch.Size = UDim2.new(1, -64, 0, 22)
+                ch.Position = UDim2.fromOffset(0, 3)
+            end
+        end
+        local track = mk("Frame", {
+            Size = UDim2.new(1, 0, 0, 6), Position = UDim2.fromOffset(0, 32),
+            BackgroundColor3 = OFF_TRACK, ZIndex = 47,
+        }, row)
+        homeCorner(track, 3)
+        local fill = mk("Frame", {
+            Size = UDim2.new(0, 0, 1, 0), BackgroundColor3 = HOME_COLORS.Purple, ZIndex = 48,
+        }, track)
+        homeCorner(fill, 3)
+        local knob = mk("Frame", {
+            Size = UDim2.fromOffset(14, 14), AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.new(0, 0, 0.5, 0), BackgroundColor3 = HOME_COLORS.White, ZIndex = 49,
+        }, track)
+        homeCorner(knob, 7)
+        homeStroke(knob, HOME_COLORS.Purple, 2, 0)
+
+        local function render()
+            local v = S[key]
+            local f = math.clamp((v - min) / (max - min), 0, 1)
+            fill.Size = UDim2.new(f, 0, 1, 0)
+            knob.Position = UDim2.new(f, 0, 0.5, 0)
+            valueLabel.Text = string.format("%." .. decimals .. "f", v) .. (suffix or "")
+        end
+        render()
+        VXRefresh[#VXRefresh + 1] = render
+        if renderers then renderers[#renderers + 1] = render end
+
+        local function setFromX(x)
+            local w = track.AbsoluteSize.X
+            if w <= 0 then return end
+            local f = math.clamp((x - track.AbsolutePosition.X) / w, 0, 1)
+            local v = min + (max - min) * f
+            v = math.floor(v / step + 0.5) * step
+            v = math.clamp(v, min, max)
+            S[key] = tonumber(string.format("%.4f", v))
+            render()
+        end
+
+        local hit = mk("TextButton", {
+            Size = UDim2.new(1, 0, 0, 28), Position = UDim2.fromOffset(0, 22), ZIndex = 50, BackgroundTransparency = 1,
+        }, row)
+        hit.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1
+                or input.UserInputType == Enum.UserInputType.Touch then
+                activeSlider = setFromX
+                page.ScrollingEnabled = false
+                setFromX(input.Position.X)
+                input.Changed:Connect(function()
+                    if input.UserInputState == Enum.UserInputState.End then
+                        if activeSlider == setFromX then activeSlider = nil end
+                        page.ScrollingEnabled = true
+                        env.save()
+                    end
+                end)
+            end
+        end)
+    end
+
+    local function addChips(body, options, sel)
+        local wrap = mk("Frame", {
+            Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+            BackgroundTransparency = 1, LayoutOrder = nextOrder(), ZIndex = 46,
+        }, body)
+        mk("UIGridLayout", {
+            CellSize = UDim2.new(0.5, -3, 0, 26), CellPadding = UDim2.fromOffset(6, 6),
+            SortOrder = Enum.SortOrder.LayoutOrder,
+        }, wrap)
+        mk("UIPadding", { PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6) }, wrap)
+        for i = 1, #options do
+            local name = options[i]
+            local chip = mk("TextButton", {
+                LayoutOrder = i, FontFace = VXFont.Bold, Text = name, TextSize = 9,
+                TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 47,
+            }, wrap)
+            homeCorner(chip, 8)
+            local stroke = homeStroke(chip, HOME_COLORS.Purple, 1, 0.3)
+            chip.TextXAlignment = Enum.TextXAlignment.Left
+            mk("UIPadding", { PaddingLeft = UDim.new(0, 24), PaddingRight = UDim.new(0, 4) }, chip)
+            local mark = mk("Frame", {
+                Size = UDim2.fromOffset(9, 9), Position = UDim2.new(0, -16, 0.5, -4),
+                BorderSizePixel = 0, ZIndex = 48,
+            }, chip)
+            homeCorner(mark, 2)
+            local markStroke = homeStroke(mark, HOME_MUTED, 1, 0.3)
+            local function render()
+                local on = sel[name] == true
+                chip.BackgroundColor3 = on and HOME_COLORS.PurpleDark or ROW_BG
+                chip.TextColor3 = on and HOME_COLORS.White or HOME_MUTED
+                stroke.Transparency = on and 0.15 or 0.7
+                mark.BackgroundColor3 = HOME_COLORS.PurpleBright
+                mark.BackgroundTransparency = on and 0 or 1
+                markStroke.Transparency = on and 1 or 0.3
+            end
+            render()
+            VXRefresh[#VXRefresh + 1] = render
+            if renderers then renderers[#renderers + 1] = render end
+            chip.MouseButton1Click:Connect(function()
+                sel[name] = not (sel[name] == true)
+                render()
+                env.save()
+            end)
+        end
+    end
+
+    return {
+        newCard = newCard, refreshBadges = refreshBadges, newRow = newRow, rowLabel = rowLabel, makeSwitch = makeSwitch, rowButton = rowButton, addFeature = addFeature, addSetting = addSetting, addCycle = addCycle, addSlider = addSlider, addChips = addChips,
+    }
+end
+
 -- barra unica de abas (usada em Survivor, Killer, Misc e Settings)
 function VXTabBar(parent, order, names, colors, bg)
     local function new(class, props, to)
@@ -2033,22 +2322,7 @@ local LINE = Color3.fromRGB(58, 31, 107)
 local OFF_TRACK = Color3.fromRGB(58, 31, 107)
 local RED = Color3.fromRGB(220, 70, 110)
 
-local function mk(class, props, parent)
-    local o = Instance.new(class)
-    if o:IsA("GuiObject") then
-        o.BorderSizePixel = 0
-        if class == "TextButton" then
-            o.AutoButtonColor = false
-            o.Text = ""
-        elseif class == "TextLabel" then
-            o.BackgroundTransparency = 1
-            o.Text = ""
-        end
-    end
-    for k, v in pairs(props) do o[k] = v end
-    o.Parent = parent
-    return o
-end
+local mk = VXMk
 
 local orderCounter = 0
 local function nextOrder()
@@ -2145,258 +2419,32 @@ end
 local uiSet = {}        -- nome do recurso -> funcao que atualiza o interruptor
 local cardList = {}     -- para atualizar os selos ON/OFF
 
-local function refreshBadges()
-    VXRefreshCards(cardList, S.On)
-    VXStripCount(msgLabel, S.On)
-end
+local kit = VXKit({
+    S = S, uiSet = uiSet, multi = false, renderers = nil,
+    nextOrder = nextOrder, cardList = cardList, page = page, msgLabel = msgLabel,
+    input = UserInputService, corner = homeCorner, stroke = homeStroke, tween = homeTween,
+    colors = HOME_COLORS, muted = HOME_MUTED, card = CARD_BG, row = ROW_BG, line = LINE, track = OFF_TRACK,
+    save = function() Combat.save() end,
+    toggle = function(name, on) Combat.toggle(name, on) end,
+})
+local newCard, refreshBadges = kit.newCard, kit.refreshBadges
+local newRow, rowLabel, makeSwitch, rowButton = kit.newRow, kit.rowLabel, kit.makeSwitch, kit.rowButton
+local addFeature, addSetting, addCycle = kit.addFeature, kit.addSetting, kit.addCycle
+local addSlider, addChips = kit.addSlider, kit.addChips
 
-local function newCard(col, title, features, open)
-    local body, entry = VXNewCard(col, title, features, open, nextOrder(), {
-        card = CARD_BG, muted = HOME_MUTED, white = HOME_COLORS.White,
-        accent = HOME_COLORS.Purple, bright = HOME_COLORS.PurpleBright,
-    })
-    cardList[#cardList + 1] = entry
-    return body
-end
 
-local function newRow(body, height)
-    local row = mk("Frame", {
-        Size = UDim2.new(1, 0, 0, height), BackgroundTransparency = 1,
-        LayoutOrder = nextOrder(), ZIndex = 46,
-    }, body)
-    mk("Frame", {
-        Size = UDim2.new(1, 0, 0, 1), BackgroundColor3 = LINE, BackgroundTransparency = 0.45, ZIndex = 46,
-    }, row)
-    return row
-end
 
-local function rowLabel(row, text, desc, rightPad)
-    mk("TextLabel", {
-        Size = UDim2.new(1, -(rightPad or 52), 0, desc and 20 or 36),
-        Position = UDim2.fromOffset(0, desc and 4 or 0),
-        FontFace = VXFont.Medium, Text = text, TextSize = 11, TextColor3 = HOME_COLORS.White,
-        TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 47,
-    }, row)
-    if desc then
-        mk("TextLabel", {
-            Size = UDim2.new(1, -(rightPad or 52), 0, 14), Position = UDim2.fromOffset(0, 22),
-            FontFace = VXFont.Regular, Text = desc, TextSize = 9, TextColor3 = HOME_MUTED,
-            TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 47,
-        }, row)
-    end
-end
 
-local function makeSwitch(row)
-    local sw = mk("Frame", {
-        Size = UDim2.fromOffset(36, 20), AnchorPoint = Vector2.new(1, 0.5),
-        Position = UDim2.new(1, 0, 0.5, 0), BackgroundColor3 = OFF_TRACK, ZIndex = 47,
-    }, row)
-    homeCorner(sw, 10)
-    local knob = mk("Frame", {
-        Size = UDim2.fromOffset(14, 14), Position = UDim2.new(0, 3, 0.5, -7),
-        BackgroundColor3 = HOME_MUTED, ZIndex = 48,
-    }, sw)
-    homeCorner(knob, 7)
-    return function(on)
-        homeTween(sw, 0.12, { BackgroundColor3 = on and HOME_COLORS.Purple or OFF_TRACK })
-        homeTween(knob, 0.12, {
-            Position = on and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7),
-            BackgroundColor3 = on and HOME_COLORS.White or HOME_MUTED,
-        })
-    end
-end
 
-local function rowButton(row)
-    return mk("TextButton", { Size = UDim2.fromScale(1, 1), ZIndex = 49, BackgroundTransparency = 1 }, row)
-end
 
 -- interruptor de um recurso do motor
-local function addFeature(body, label, name, desc)
-    local row = newRow(body, desc and 40 or 36)
-    rowLabel(row, label, desc)
-    local setVisual = makeSwitch(row)
-    uiSet[name] = setVisual
-    setVisual(S.On[name] or false)
-    VXRefresh[#VXRefresh + 1] = function() setVisual(S.On[name] or false) end
-    rowButton(row).MouseButton1Click:Connect(function()
-        Combat.toggle(name, not (S.On[name] or false))
-    end)
-end
 
 -- interruptor de uma opcao booleana
-local function addSetting(body, label, key, desc, onChange)
-    local row = newRow(body, desc and 40 or 36)
-    rowLabel(row, label, desc)
-    local setVisual = makeSwitch(row)
-    setVisual(S[key] and true or false)
-    local shown = S[key]
-    VXRefresh[#VXRefresh + 1] = function()
-        setVisual(S[key] and true or false)
-        if onChange and shown ~= S[key] then shown = S[key] onChange(S[key]) end
-    end
-    rowButton(row).MouseButton1Click:Connect(function()
-        S[key] = not S[key]
-        setVisual(S[key])
-        if onChange then onChange(S[key]) end
-        Combat.save()
-    end)
-end
 
 -- troca de valor tocando (cicla pelas opcoes)
-local function addCycle(body, label, key, options)
-    local row = newRow(body, 36)
-    rowLabel(row, label, nil, 112)
-    local btn = mk("TextButton", {
-        Size = UDim2.fromOffset(104, 24), AnchorPoint = Vector2.new(1, 0.5),
-        Position = UDim2.new(1, 0, 0.5, 0), BackgroundColor3 = ROW_BG,
-        FontFace = VXFont.Bold, TextSize = 10, TextColor3 = HOME_COLORS.PurpleBright, ZIndex = 48,
-    }, row)
-    homeCorner(btn, 8)
-    homeStroke(btn, HOME_COLORS.PurpleDark, 1, 0.1)
-    local function render() btn.Text = tostring(S[key]) .. "  ▼" end
-    render()
-    VXRefresh[#VXRefresh + 1] = render
-    btn.MouseButton1Click:Connect(function()
-        local idx = 1
-        for i = 1, #options do
-            if options[i] == S[key] then idx = i break end
-        end
-        S[key] = options[(idx % #options) + 1]
-        render()
-        Combat.save()
-    end)
-end
 
--- slider (arrastar com dedo ou mouse)
-local activeSlider
-UserInputService.InputChanged:Connect(function(input)
-    if activeSlider and (input.UserInputType == Enum.UserInputType.MouseMovement
-        or input.UserInputType == Enum.UserInputType.Touch) then
-        activeSlider(input.Position.X)
-    end
-end)
-
-local function addSlider(body, label, key, min, max, step, suffix)
-    local row = newRow(body, 46)
-    local decimals = step >= 1 and 0 or (step >= 0.1 and 1 or 2)
-    local valueLabel = mk("TextLabel", {
-        Size = UDim2.fromOffset(60, 22), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 3),
-        FontFace = VXFont.Bold, TextSize = 11, TextColor3 = HOME_COLORS.PurpleBright,
-        TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 47,
-    }, row)
-    valueLabel.BackgroundTransparency = 0
-    valueLabel.BackgroundColor3 = ROW_BG
-    homeCorner(valueLabel, 7)
-    rowLabel(row, label, nil, 64)
-    -- o rotulo ocupa so a linha de cima
-    for _, ch in ipairs(row:GetChildren()) do
-        if ch:IsA("TextLabel") and ch ~= valueLabel then
-            ch.Size = UDim2.new(1, -64, 0, 22)
-            ch.Position = UDim2.fromOffset(0, 3)
-        end
-    end
-    local track = mk("Frame", {
-        Size = UDim2.new(1, 0, 0, 6), Position = UDim2.fromOffset(0, 32),
-        BackgroundColor3 = OFF_TRACK, ZIndex = 47,
-    }, row)
-    homeCorner(track, 3)
-    local fill = mk("Frame", {
-        Size = UDim2.new(0, 0, 1, 0), BackgroundColor3 = HOME_COLORS.Purple, ZIndex = 48,
-    }, track)
-    homeCorner(fill, 3)
-    local knob = mk("Frame", {
-        Size = UDim2.fromOffset(14, 14), AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.new(0, 0, 0.5, 0), BackgroundColor3 = HOME_COLORS.White, ZIndex = 49,
-    }, track)
-    homeCorner(knob, 7)
-    homeStroke(knob, HOME_COLORS.Purple, 2, 0)
-
-    local function render()
-        local v = S[key]
-        local f = math.clamp((v - min) / (max - min), 0, 1)
-        fill.Size = UDim2.new(f, 0, 1, 0)
-        knob.Position = UDim2.new(f, 0, 0.5, 0)
-        valueLabel.Text = string.format("%." .. decimals .. "f", v) .. (suffix or "")
-    end
-    render()
-    VXRefresh[#VXRefresh + 1] = render
-
-    local function setFromX(x)
-        local w = track.AbsoluteSize.X
-        if w <= 0 then return end
-        local f = math.clamp((x - track.AbsolutePosition.X) / w, 0, 1)
-        local v = min + (max - min) * f
-        v = math.floor(v / step + 0.5) * step
-        v = math.clamp(v, min, max)
-        S[key] = tonumber(string.format("%.4f", v))
-        render()
-    end
-
-    local hit = mk("TextButton", {
-        Size = UDim2.new(1, 0, 0, 28), Position = UDim2.fromOffset(0, 22), ZIndex = 50, BackgroundTransparency = 1,
-    }, row)
-    hit.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1
-            or input.UserInputType == Enum.UserInputType.Touch then
-            activeSlider = setFromX
-            page.ScrollingEnabled = false
-            setFromX(input.Position.X)
-            input.Changed:Connect(function()
-                if input.UserInputState == Enum.UserInputState.End then
-                    if activeSlider == setFromX then activeSlider = nil end
-                    page.ScrollingEnabled = true
-                    Combat.save()
-                end
-            end)
-        end
-    end)
-end
 
 -- varias opcoes marcaveis (Silent Aim)
-local function addChips(body, options, sel)
-    local wrap = mk("Frame", {
-        Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundTransparency = 1, LayoutOrder = nextOrder(), ZIndex = 46,
-    }, body)
-    mk("UIGridLayout", {
-        CellSize = UDim2.new(0.5, -3, 0, 26), CellPadding = UDim2.fromOffset(6, 6),
-        SortOrder = Enum.SortOrder.LayoutOrder,
-    }, wrap)
-    mk("UIPadding", { PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6) }, wrap)
-    for i = 1, #options do
-        local name = options[i]
-        local chip = mk("TextButton", {
-            LayoutOrder = i, FontFace = VXFont.Bold, Text = name, TextSize = 9,
-            TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 47,
-        }, wrap)
-        homeCorner(chip, 8)
-        local stroke = homeStroke(chip, HOME_COLORS.Purple, 1, 0.3)
-        chip.TextXAlignment = Enum.TextXAlignment.Left
-        mk("UIPadding", { PaddingLeft = UDim.new(0, 24), PaddingRight = UDim.new(0, 4) }, chip)
-        local mark = mk("Frame", {
-            Size = UDim2.fromOffset(9, 9), Position = UDim2.new(0, -16, 0.5, -4),
-            BorderSizePixel = 0, ZIndex = 48,
-        }, chip)
-        homeCorner(mark, 2)
-        local markStroke = homeStroke(mark, HOME_MUTED, 1, 0.3)
-        local function render()
-            local on = sel[name] == true
-            chip.BackgroundColor3 = on and HOME_COLORS.PurpleDark or ROW_BG
-            chip.TextColor3 = on and HOME_COLORS.White or HOME_MUTED
-            stroke.Transparency = on and 0.15 or 0.7
-            mark.BackgroundColor3 = HOME_COLORS.PurpleBright
-            mark.BackgroundTransparency = on and 0 or 1
-            markStroke.Transparency = on and 1 or 0.3
-        end
-        render()
-        VXRefresh[#VXRefresh + 1] = render
-        chip.MouseButton1Click:Connect(function()
-            sel[name] = not (sel[name] == true)
-            render()
-            Combat.save()
-        end)
-    end
-end
 
 ----------------------------------------------------------------
 -- Botao AIM flutuante (celular)
@@ -4942,22 +4990,7 @@ local LINE = Color3.fromRGB(58, 31, 107)
 local OFF_TRACK = Color3.fromRGB(58, 31, 107)
 local RED = Color3.fromRGB(220, 70, 110)
 
-local function mk(class, props, parent)
-    local o = Instance.new(class)
-    if o:IsA("GuiObject") then
-        o.BorderSizePixel = 0
-        if class == "TextButton" then
-            o.AutoButtonColor = false
-            o.Text = ""
-        elseif class == "TextLabel" then
-            o.BackgroundTransparency = 1
-            o.Text = ""
-        end
-    end
-    for k, v in pairs(props) do o[k] = v end
-    o.Parent = parent
-    return o
-end
+local mk = VXMk
 
 local orderCounter = 0
 local function nextOrder()
@@ -5054,127 +5087,29 @@ end
 local uiSet = {}        -- nome do recurso -> funcao que atualiza o interruptor
 local cardList = {}     -- para atualizar os selos ON/OFF
 
-local function refreshBadges()
-    VXRefreshCards(cardList, S.On)
-    VXStripCount(msgLabel, S.On)
-end
+local kit = VXKit({
+    S = S, uiSet = uiSet, multi = false, renderers = nil,
+    nextOrder = nextOrder, cardList = cardList, page = page, msgLabel = msgLabel,
+    input = UserInputService, corner = homeCorner, stroke = homeStroke, tween = homeTween,
+    colors = HOME_COLORS, muted = HOME_MUTED, card = CARD_BG, row = ROW_BG, line = LINE, track = OFF_TRACK,
+    save = function() Visuals.save() end,
+    toggle = function(name, on) Visuals.toggle(name, on) end,
+})
+local newCard, refreshBadges = kit.newCard, kit.refreshBadges
+local newRow, rowLabel, makeSwitch, rowButton = kit.newRow, kit.rowLabel, kit.makeSwitch, kit.rowButton
+local addFeature, addSetting, addCycle = kit.addFeature, kit.addSetting, kit.addCycle
+local addSlider, addChips = kit.addSlider, kit.addChips
 
-local function newCard(col, title, features, open)
-    local body, entry = VXNewCard(col, title, features, open, nextOrder(), {
-        card = CARD_BG, muted = HOME_MUTED, white = HOME_COLORS.White,
-        accent = HOME_COLORS.Purple, bright = HOME_COLORS.PurpleBright,
-    })
-    cardList[#cardList + 1] = entry
-    return body
-end
 
-local function newRow(body, height)
-    local row = mk("Frame", {
-        Size = UDim2.new(1, 0, 0, height), BackgroundTransparency = 1,
-        LayoutOrder = nextOrder(), ZIndex = 46,
-    }, body)
-    mk("Frame", {
-        Size = UDim2.new(1, 0, 0, 1), BackgroundColor3 = LINE, BackgroundTransparency = 0.45, ZIndex = 46,
-    }, row)
-    return row
-end
 
-local function rowLabel(row, text, desc, rightPad)
-    mk("TextLabel", {
-        Size = UDim2.new(1, -(rightPad or 52), 0, desc and 20 or 36),
-        Position = UDim2.fromOffset(0, desc and 4 or 0),
-        FontFace = VXFont.Medium, Text = text, TextSize = 11, TextColor3 = HOME_COLORS.White,
-        TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 47,
-    }, row)
-    if desc then
-        mk("TextLabel", {
-            Size = UDim2.new(1, -(rightPad or 52), 0, 14), Position = UDim2.fromOffset(0, 22),
-            FontFace = VXFont.Regular, Text = desc, TextSize = 9, TextColor3 = HOME_MUTED,
-            TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 47,
-        }, row)
-    end
-end
 
-local function makeSwitch(row)
-    local sw = mk("Frame", {
-        Size = UDim2.fromOffset(36, 20), AnchorPoint = Vector2.new(1, 0.5),
-        Position = UDim2.new(1, 0, 0.5, 0), BackgroundColor3 = OFF_TRACK, ZIndex = 47,
-    }, row)
-    homeCorner(sw, 10)
-    local knob = mk("Frame", {
-        Size = UDim2.fromOffset(14, 14), Position = UDim2.new(0, 3, 0.5, -7),
-        BackgroundColor3 = HOME_MUTED, ZIndex = 48,
-    }, sw)
-    homeCorner(knob, 7)
-    return function(on)
-        homeTween(sw, 0.12, { BackgroundColor3 = on and HOME_COLORS.Purple or OFF_TRACK })
-        homeTween(knob, 0.12, {
-            Position = on and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7),
-            BackgroundColor3 = on and HOME_COLORS.White or HOME_MUTED,
-        })
-    end
-end
 
-local function rowButton(row)
-    return mk("TextButton", { Size = UDim2.fromScale(1, 1), ZIndex = 49, BackgroundTransparency = 1 }, row)
-end
 
 -- interruptor de um recurso do motor
-local function addFeature(body, label, name, desc)
-    local row = newRow(body, desc and 40 or 36)
-    rowLabel(row, label, desc)
-    local setVisual = makeSwitch(row)
-    uiSet[name] = setVisual
-    setVisual(S.On[name] or false)
-    VXRefresh[#VXRefresh + 1] = function() setVisual(S.On[name] or false) end
-    rowButton(row).MouseButton1Click:Connect(function()
-        Visuals.toggle(name, not (S.On[name] or false))
-    end)
-end
 
 -- interruptor de uma opcao booleana
-local function addSetting(body, label, key, desc, onChange)
-    local row = newRow(body, desc and 40 or 36)
-    rowLabel(row, label, desc)
-    local setVisual = makeSwitch(row)
-    setVisual(S[key] and true or false)
-    local shown = S[key]
-    VXRefresh[#VXRefresh + 1] = function()
-        setVisual(S[key] and true or false)
-        if onChange and shown ~= S[key] then shown = S[key] onChange(S[key]) end
-    end
-    rowButton(row).MouseButton1Click:Connect(function()
-        S[key] = not S[key]
-        setVisual(S[key])
-        if onChange then onChange(S[key]) end
-        Visuals.save()
-    end)
-end
 
 -- troca de valor tocando (cicla pelas opcoes)
-local function addCycle(body, label, key, options)
-    local row = newRow(body, 36)
-    rowLabel(row, label, nil, 112)
-    local btn = mk("TextButton", {
-        Size = UDim2.fromOffset(104, 24), AnchorPoint = Vector2.new(1, 0.5),
-        Position = UDim2.new(1, 0, 0.5, 0), BackgroundColor3 = ROW_BG,
-        FontFace = VXFont.Bold, TextSize = 10, TextColor3 = HOME_COLORS.PurpleBright, ZIndex = 48,
-    }, row)
-    homeCorner(btn, 8)
-    homeStroke(btn, HOME_COLORS.PurpleDark, 1, 0.1)
-    local function render() btn.Text = tostring(S[key]) .. "  ▼" end
-    render()
-    VXRefresh[#VXRefresh + 1] = render
-    btn.MouseButton1Click:Connect(function()
-        local idx = 1
-        for i = 1, #options do
-            if options[i] == S[key] then idx = i break end
-        end
-        S[key] = options[(idx % #options) + 1]
-        render()
-        Visuals.save()
-    end)
-end
 
 -- slider (arrastar com dedo ou mouse)
 local activeSlider
@@ -5185,127 +5120,8 @@ UserInputService.InputChanged:Connect(function(input)
     end
 end)
 
-local function addSlider(body, label, key, min, max, step, suffix)
-    local row = newRow(body, 46)
-    local decimals = step >= 1 and 0 or (step >= 0.1 and 1 or 2)
-    local valueLabel = mk("TextLabel", {
-        Size = UDim2.fromOffset(60, 22), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 3),
-        FontFace = VXFont.Bold, TextSize = 11, TextColor3 = HOME_COLORS.PurpleBright,
-        TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 47,
-    }, row)
-    valueLabel.BackgroundTransparency = 0
-    valueLabel.BackgroundColor3 = ROW_BG
-    homeCorner(valueLabel, 7)
-    rowLabel(row, label, nil, 64)
-    -- o rotulo ocupa so a linha de cima
-    for _, ch in ipairs(row:GetChildren()) do
-        if ch:IsA("TextLabel") and ch ~= valueLabel then
-            ch.Size = UDim2.new(1, -64, 0, 22)
-            ch.Position = UDim2.fromOffset(0, 3)
-        end
-    end
-    local track = mk("Frame", {
-        Size = UDim2.new(1, 0, 0, 6), Position = UDim2.fromOffset(0, 32),
-        BackgroundColor3 = OFF_TRACK, ZIndex = 47,
-    }, row)
-    homeCorner(track, 3)
-    local fill = mk("Frame", {
-        Size = UDim2.new(0, 0, 1, 0), BackgroundColor3 = HOME_COLORS.Purple, ZIndex = 48,
-    }, track)
-    homeCorner(fill, 3)
-    local knob = mk("Frame", {
-        Size = UDim2.fromOffset(14, 14), AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.new(0, 0, 0.5, 0), BackgroundColor3 = HOME_COLORS.White, ZIndex = 49,
-    }, track)
-    homeCorner(knob, 7)
-    homeStroke(knob, HOME_COLORS.Purple, 2, 0)
-
-    local function render()
-        local v = S[key]
-        local f = math.clamp((v - min) / (max - min), 0, 1)
-        fill.Size = UDim2.new(f, 0, 1, 0)
-        knob.Position = UDim2.new(f, 0, 0.5, 0)
-        valueLabel.Text = string.format("%." .. decimals .. "f", v) .. (suffix or "")
-    end
-    render()
-    VXRefresh[#VXRefresh + 1] = render
-
-    local function setFromX(x)
-        local w = track.AbsoluteSize.X
-        if w <= 0 then return end
-        local f = math.clamp((x - track.AbsolutePosition.X) / w, 0, 1)
-        local v = min + (max - min) * f
-        v = math.floor(v / step + 0.5) * step
-        v = math.clamp(v, min, max)
-        S[key] = tonumber(string.format("%.4f", v))
-        render()
-    end
-
-    local hit = mk("TextButton", {
-        Size = UDim2.new(1, 0, 0, 28), Position = UDim2.fromOffset(0, 22), ZIndex = 50, BackgroundTransparency = 1,
-    }, row)
-    hit.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1
-            or input.UserInputType == Enum.UserInputType.Touch then
-            activeSlider = setFromX
-            page.ScrollingEnabled = false
-            setFromX(input.Position.X)
-            input.Changed:Connect(function()
-                if input.UserInputState == Enum.UserInputState.End then
-                    if activeSlider == setFromX then activeSlider = nil end
-                    page.ScrollingEnabled = true
-                    Visuals.save()
-                end
-            end)
-        end
-    end)
-end
 
 -- varias opcoes marcaveis (Silent Aim)
-local function addChips(body, options, sel)
-    local wrap = mk("Frame", {
-        Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundTransparency = 1, LayoutOrder = nextOrder(), ZIndex = 46,
-    }, body)
-    mk("UIGridLayout", {
-        CellSize = UDim2.new(0.5, -3, 0, 26), CellPadding = UDim2.fromOffset(6, 6),
-        SortOrder = Enum.SortOrder.LayoutOrder,
-    }, wrap)
-    mk("UIPadding", { PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6) }, wrap)
-    for i = 1, #options do
-        local name = options[i]
-        local chip = mk("TextButton", {
-            LayoutOrder = i, FontFace = VXFont.Bold, Text = name, TextSize = 9,
-            TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 47,
-        }, wrap)
-        homeCorner(chip, 8)
-        local stroke = homeStroke(chip, HOME_COLORS.Purple, 1, 0.3)
-        chip.TextXAlignment = Enum.TextXAlignment.Left
-        mk("UIPadding", { PaddingLeft = UDim.new(0, 24), PaddingRight = UDim.new(0, 4) }, chip)
-        local mark = mk("Frame", {
-            Size = UDim2.fromOffset(9, 9), Position = UDim2.new(0, -16, 0.5, -4),
-            BorderSizePixel = 0, ZIndex = 48,
-        }, chip)
-        homeCorner(mark, 2)
-        local markStroke = homeStroke(mark, HOME_MUTED, 1, 0.3)
-        local function render()
-            local on = sel[name] == true
-            chip.BackgroundColor3 = on and HOME_COLORS.PurpleDark or ROW_BG
-            chip.TextColor3 = on and HOME_COLORS.White or HOME_MUTED
-            stroke.Transparency = on and 0.15 or 0.7
-            mark.BackgroundColor3 = HOME_COLORS.PurpleBright
-            mark.BackgroundTransparency = on and 0 or 1
-            markStroke.Transparency = on and 1 or 0.3
-        end
-        render()
-        VXRefresh[#VXRefresh + 1] = render
-        chip.MouseButton1Click:Connect(function()
-            sel[name] = not (sel[name] == true)
-            render()
-            Visuals.save()
-        end)
-    end
-end
 
 
 ----------------------------------------------------------------
@@ -11002,22 +10818,7 @@ local LINE = Color3.fromRGB(58, 31, 107)
 local OFF_TRACK = Color3.fromRGB(58, 31, 107)
 local RED = Color3.fromRGB(220, 70, 110)
 
-local function mk(class, props, parent)
-    local o = Instance.new(class)
-    if o:IsA("GuiObject") then
-        o.BorderSizePixel = 0
-        if class == "TextButton" then
-            o.AutoButtonColor = false
-            o.Text = ""
-        elseif class == "TextLabel" then
-            o.BackgroundTransparency = 1
-            o.Text = ""
-        end
-    end
-    for k, v in pairs(props) do o[k] = v end
-    o.Parent = parent
-    return o
-end
+local mk = VXMk
 
 local orderCounter = 0
 local function nextOrder()
@@ -11087,10 +10888,18 @@ local uiSet = {}        -- nome do recurso -> lista de funcoes que atualizam int
 local renderers = {}    -- funcoes que redesenham controles a partir de S
 local cardList = {}     -- para atualizar os selos ON/OFF
 
-local function refreshBadges()
-    VXRefreshCards(cardList, S.On)
-    VXStripCount(msgLabel, S.On)
-end
+local kit = VXKit({
+    S = S, uiSet = uiSet, multi = true, renderers = renderers,
+    nextOrder = nextOrder, cardList = cardList, page = page, msgLabel = msgLabel,
+    input = UserInputService, corner = homeCorner, stroke = homeStroke, tween = homeTween,
+    colors = HOME_COLORS, muted = HOME_MUTED, card = CARD_BG, row = ROW_BG, line = LINE, track = OFF_TRACK,
+    save = function() Survivor.save() end,
+    toggle = function(name, on) Survivor.toggle(name, on) end,
+})
+local newCard, refreshBadges = kit.newCard, kit.refreshBadges
+local newRow, rowLabel, makeSwitch, rowButton = kit.newRow, kit.rowLabel, kit.makeSwitch, kit.rowButton
+local addFeature, addSetting, addCycle = kit.addFeature, kit.addSetting, kit.addCycle
+local addSlider, addChips = kit.addSlider, kit.addChips
 
 local function refreshAll()
     for _, fn in ipairs(renderers) do pcall(fn) end
@@ -11099,258 +10908,19 @@ local function refreshAll()
     end
 end
 
-local function newCard(col, title, features, open)
-    local body, entry = VXNewCard(col, title, features, open, nextOrder(), {
-        card = CARD_BG, muted = HOME_MUTED, white = HOME_COLORS.White,
-        accent = HOME_COLORS.Purple, bright = HOME_COLORS.PurpleBright,
-    })
-    cardList[#cardList + 1] = entry
-    return body
-end
 
-local function newRow(body, height)
-    local row = mk("Frame", {
-        Size = UDim2.new(1, 0, 0, height), BackgroundTransparency = 1,
-        LayoutOrder = nextOrder(), ZIndex = 46,
-    }, body)
-    mk("Frame", {
-        Size = UDim2.new(1, 0, 0, 1), BackgroundColor3 = LINE, BackgroundTransparency = 0.45, ZIndex = 46,
-    }, row)
-    return row
-end
 
-local function rowLabel(row, text, desc, rightPad)
-    mk("TextLabel", {
-        Size = UDim2.new(1, -(rightPad or 52), 0, desc and 20 or 36),
-        Position = UDim2.fromOffset(0, desc and 4 or 0),
-        FontFace = VXFont.Medium, Text = text, TextSize = 11, TextColor3 = HOME_COLORS.White,
-        TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 47,
-    }, row)
-    if desc then
-        mk("TextLabel", {
-            Size = UDim2.new(1, -(rightPad or 52), 0, 14), Position = UDim2.fromOffset(0, 22),
-            FontFace = VXFont.Regular, Text = desc, TextSize = 9, TextColor3 = HOME_MUTED,
-            TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 47,
-        }, row)
-    end
-end
 
-local function makeSwitch(row)
-    local sw = mk("Frame", {
-        Size = UDim2.fromOffset(36, 20), AnchorPoint = Vector2.new(1, 0.5),
-        Position = UDim2.new(1, 0, 0.5, 0), BackgroundColor3 = OFF_TRACK, ZIndex = 47,
-    }, row)
-    homeCorner(sw, 10)
-    local knob = mk("Frame", {
-        Size = UDim2.fromOffset(14, 14), Position = UDim2.new(0, 3, 0.5, -7),
-        BackgroundColor3 = HOME_MUTED, ZIndex = 48,
-    }, sw)
-    homeCorner(knob, 7)
-    return function(on)
-        homeTween(sw, 0.12, { BackgroundColor3 = on and HOME_COLORS.Purple or OFF_TRACK })
-        homeTween(knob, 0.12, {
-            Position = on and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7),
-            BackgroundColor3 = on and HOME_COLORS.White or HOME_MUTED,
-        })
-    end
-end
 
-local function rowButton(row)
-    return mk("TextButton", { Size = UDim2.fromScale(1, 1), ZIndex = 49, BackgroundTransparency = 1 }, row)
-end
 
 -- interruptor de um recurso do motor
-local function addFeature(body, label, name, desc)
-    local row = newRow(body, desc and 40 or 36)
-    rowLabel(row, label, desc)
-    local setVisual = makeSwitch(row)
-    uiSet[name] = uiSet[name] or {}
-    table.insert(uiSet[name], setVisual)
-    setVisual(S.On[name] or false)
-    VXRefresh[#VXRefresh + 1] = function() setVisual(S.On[name] or false) end
-    rowButton(row).MouseButton1Click:Connect(function()
-        Survivor.toggle(name, not (S.On[name] or false))
-    end)
-end
 
 -- interruptor de uma opcao booleana
-local function addSetting(body, label, key, desc, onChange)
-    local row = newRow(body, desc and 40 or 36)
-    rowLabel(row, label, desc)
-    local setVisual = makeSwitch(row)
-    setVisual(S[key] and true or false)
-    local shown = S[key]
-    VXRefresh[#VXRefresh + 1] = function()
-        setVisual(S[key] and true or false)
-        if onChange and shown ~= S[key] then shown = S[key] onChange(S[key]) end
-    end
-    renderers[#renderers + 1] = function() setVisual(S[key] and true or false) end
-    rowButton(row).MouseButton1Click:Connect(function()
-        S[key] = not S[key]
-        setVisual(S[key])
-        if onChange then onChange(S[key]) end
-        Survivor.save()
-    end)
-end
 
 -- troca de valor tocando (cicla pelas opcoes)
-local function addCycle(body, label, key, options)
-    local row = newRow(body, 36)
-    rowLabel(row, label, nil, 112)
-    local btn = mk("TextButton", {
-        Size = UDim2.fromOffset(104, 24), AnchorPoint = Vector2.new(1, 0.5),
-        Position = UDim2.new(1, 0, 0.5, 0), BackgroundColor3 = ROW_BG,
-        FontFace = VXFont.Bold, TextSize = 10, TextColor3 = HOME_COLORS.PurpleBright, ZIndex = 48,
-    }, row)
-    homeCorner(btn, 8)
-    homeStroke(btn, HOME_COLORS.PurpleDark, 1, 0.1)
-    local function render() btn.Text = tostring(S[key]) .. "  ▼" end
-    render()
-    VXRefresh[#VXRefresh + 1] = render
-    renderers[#renderers + 1] = render
-    btn.MouseButton1Click:Connect(function()
-        local idx = 1
-        for i = 1, #options do
-            if options[i] == S[key] then idx = i break end
-        end
-        S[key] = options[(idx % #options) + 1]
-        render()
-        Survivor.save()
-    end)
-end
 
--- slider (arrastar com dedo ou mouse)
-local activeSlider
-UserInputService.InputChanged:Connect(function(input)
-    if activeSlider and (input.UserInputType == Enum.UserInputType.MouseMovement
-        or input.UserInputType == Enum.UserInputType.Touch) then
-        activeSlider(input.Position.X, input.Position.Y)
-    end
-end)
-
-local function addSlider(body, label, key, min, max, step, suffix)
-    local row = newRow(body, 46)
-    local decimals = step >= 1 and 0 or (step >= 0.1 and 1 or 2)
-    local valueLabel = mk("TextLabel", {
-        Size = UDim2.fromOffset(60, 22), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 3),
-        FontFace = VXFont.Bold, TextSize = 11, TextColor3 = HOME_COLORS.PurpleBright,
-        TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 47,
-    }, row)
-    valueLabel.BackgroundTransparency = 0
-    valueLabel.BackgroundColor3 = ROW_BG
-    homeCorner(valueLabel, 7)
-    rowLabel(row, label, nil, 64)
-    -- o rotulo ocupa so a linha de cima
-    for _, ch in ipairs(row:GetChildren()) do
-        if ch:IsA("TextLabel") and ch ~= valueLabel then
-            ch.Size = UDim2.new(1, -64, 0, 22)
-            ch.Position = UDim2.fromOffset(0, 3)
-        end
-    end
-    local track = mk("Frame", {
-        Size = UDim2.new(1, 0, 0, 6), Position = UDim2.fromOffset(0, 32),
-        BackgroundColor3 = OFF_TRACK, ZIndex = 47,
-    }, row)
-    homeCorner(track, 3)
-    local fill = mk("Frame", {
-        Size = UDim2.new(0, 0, 1, 0), BackgroundColor3 = HOME_COLORS.Purple, ZIndex = 48,
-    }, track)
-    homeCorner(fill, 3)
-    local knob = mk("Frame", {
-        Size = UDim2.fromOffset(14, 14), AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.new(0, 0, 0.5, 0), BackgroundColor3 = HOME_COLORS.White, ZIndex = 49,
-    }, track)
-    homeCorner(knob, 7)
-    homeStroke(knob, HOME_COLORS.Purple, 2, 0)
-
-    local function render()
-        local v = S[key]
-        local f = math.clamp((v - min) / (max - min), 0, 1)
-        fill.Size = UDim2.new(f, 0, 1, 0)
-        knob.Position = UDim2.new(f, 0, 0.5, 0)
-        valueLabel.Text = string.format("%." .. decimals .. "f", v) .. (suffix or "")
-    end
-    render()
-    VXRefresh[#VXRefresh + 1] = render
-    renderers[#renderers + 1] = render
-
-    local function setFromX(x)
-        local w = track.AbsoluteSize.X
-        if w <= 0 then return end
-        local f = math.clamp((x - track.AbsolutePosition.X) / w, 0, 1)
-        local v = min + (max - min) * f
-        v = math.floor(v / step + 0.5) * step
-        v = math.clamp(v, min, max)
-        S[key] = tonumber(string.format("%.4f", v))
-        render()
-    end
-
-    local hit = mk("TextButton", {
-        Size = UDim2.new(1, 0, 0, 28), Position = UDim2.fromOffset(0, 22), ZIndex = 50, BackgroundTransparency = 1,
-    }, row)
-    hit.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1
-            or input.UserInputType == Enum.UserInputType.Touch then
-            activeSlider = setFromX
-            page.ScrollingEnabled = false
-            setFromX(input.Position.X)
-            input.Changed:Connect(function()
-                if input.UserInputState == Enum.UserInputState.End then
-                    if activeSlider == setFromX then activeSlider = nil end
-                    page.ScrollingEnabled = true
-                    Survivor.save()
-                end
-            end)
-        end
-    end)
-end
 
 -- varias opcoes marcaveis (Silent Aim)
-local function addChips(body, options, sel)
-    local wrap = mk("Frame", {
-        Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundTransparency = 1, LayoutOrder = nextOrder(), ZIndex = 46,
-    }, body)
-    mk("UIGridLayout", {
-        CellSize = UDim2.new(0.5, -3, 0, 26), CellPadding = UDim2.fromOffset(6, 6),
-        SortOrder = Enum.SortOrder.LayoutOrder,
-    }, wrap)
-    mk("UIPadding", { PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6) }, wrap)
-    for i = 1, #options do
-        local name = options[i]
-        local chip = mk("TextButton", {
-            LayoutOrder = i, FontFace = VXFont.Bold, Text = name, TextSize = 9,
-            TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 47,
-        }, wrap)
-        homeCorner(chip, 8)
-        local stroke = homeStroke(chip, HOME_COLORS.Purple, 1, 0.3)
-        chip.TextXAlignment = Enum.TextXAlignment.Left
-        mk("UIPadding", { PaddingLeft = UDim.new(0, 24), PaddingRight = UDim.new(0, 4) }, chip)
-        local mark = mk("Frame", {
-            Size = UDim2.fromOffset(9, 9), Position = UDim2.new(0, -16, 0.5, -4),
-            BorderSizePixel = 0, ZIndex = 48,
-        }, chip)
-        homeCorner(mark, 2)
-        local markStroke = homeStroke(mark, HOME_MUTED, 1, 0.3)
-        local function render()
-            local on = sel[name] == true
-            chip.BackgroundColor3 = on and HOME_COLORS.PurpleDark or ROW_BG
-            chip.TextColor3 = on and HOME_COLORS.White or HOME_MUTED
-            stroke.Transparency = on and 0.15 or 0.7
-            mark.BackgroundColor3 = HOME_COLORS.PurpleBright
-            mark.BackgroundTransparency = on and 0 or 1
-            markStroke.Transparency = on and 1 or 0.3
-        end
-        render()
-        VXRefresh[#VXRefresh + 1] = render
-        renderers[#renderers + 1] = render
-        chip.MouseButton1Click:Connect(function()
-            sel[name] = not (sel[name] == true)
-            render()
-            Survivor.save()
-        end)
-    end
-end
 
 
 
@@ -13561,22 +13131,7 @@ local LINE = Color3.fromRGB(58, 31, 107)
 local OFF_TRACK = Color3.fromRGB(58, 31, 107)
 local RED = Color3.fromRGB(220, 70, 110)
 
-local function mk(class, props, parent)
-    local o = Instance.new(class)
-    if o:IsA("GuiObject") then
-        o.BorderSizePixel = 0
-        if class == "TextButton" then
-            o.AutoButtonColor = false
-            o.Text = ""
-        elseif class == "TextLabel" then
-            o.BackgroundTransparency = 1
-            o.Text = ""
-        end
-    end
-    for k, v in pairs(props) do o[k] = v end
-    o.Parent = parent
-    return o
-end
+local mk = VXMk
 
 local orderCounter = 0
 local function nextOrder()
@@ -13646,10 +13201,18 @@ local uiSet = {}        -- nome do recurso -> lista de funcoes que atualizam int
 local renderers = {}    -- funcoes que redesenham controles a partir de S
 local cardList = {}     -- para atualizar os selos ON/OFF
 
-local function refreshBadges()
-    VXRefreshCards(cardList, S.On)
-    VXStripCount(msgLabel, S.On)
-end
+local kit = VXKit({
+    S = S, uiSet = uiSet, multi = true, renderers = renderers,
+    nextOrder = nextOrder, cardList = cardList, page = page, msgLabel = msgLabel,
+    input = UserInputService, corner = homeCorner, stroke = homeStroke, tween = homeTween,
+    colors = HOME_COLORS, muted = HOME_MUTED, card = CARD_BG, row = ROW_BG, line = LINE, track = OFF_TRACK,
+    save = function() Killer.save() end,
+    toggle = function(name, on) Killer.toggle(name, on) end,
+})
+local newCard, refreshBadges = kit.newCard, kit.refreshBadges
+local newRow, rowLabel, makeSwitch, rowButton = kit.newRow, kit.rowLabel, kit.makeSwitch, kit.rowButton
+local addFeature, addSetting, addCycle = kit.addFeature, kit.addSetting, kit.addCycle
+local addSlider, addChips = kit.addSlider, kit.addChips
 
 local function refreshAll()
     for _, fn in ipairs(renderers) do pcall(fn) end
@@ -13658,258 +13221,19 @@ local function refreshAll()
     end
 end
 
-local function newCard(col, title, features, open)
-    local body, entry = VXNewCard(col, title, features, open, nextOrder(), {
-        card = CARD_BG, muted = HOME_MUTED, white = HOME_COLORS.White,
-        accent = HOME_COLORS.Purple, bright = HOME_COLORS.PurpleBright,
-    })
-    cardList[#cardList + 1] = entry
-    return body
-end
 
-local function newRow(body, height)
-    local row = mk("Frame", {
-        Size = UDim2.new(1, 0, 0, height), BackgroundTransparency = 1,
-        LayoutOrder = nextOrder(), ZIndex = 46,
-    }, body)
-    mk("Frame", {
-        Size = UDim2.new(1, 0, 0, 1), BackgroundColor3 = LINE, BackgroundTransparency = 0.45, ZIndex = 46,
-    }, row)
-    return row
-end
 
-local function rowLabel(row, text, desc, rightPad)
-    mk("TextLabel", {
-        Size = UDim2.new(1, -(rightPad or 52), 0, desc and 20 or 36),
-        Position = UDim2.fromOffset(0, desc and 4 or 0),
-        FontFace = VXFont.Medium, Text = text, TextSize = 11, TextColor3 = HOME_COLORS.White,
-        TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 47,
-    }, row)
-    if desc then
-        mk("TextLabel", {
-            Size = UDim2.new(1, -(rightPad or 52), 0, 14), Position = UDim2.fromOffset(0, 22),
-            FontFace = VXFont.Regular, Text = desc, TextSize = 9, TextColor3 = HOME_MUTED,
-            TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 47,
-        }, row)
-    end
-end
 
-local function makeSwitch(row)
-    local sw = mk("Frame", {
-        Size = UDim2.fromOffset(36, 20), AnchorPoint = Vector2.new(1, 0.5),
-        Position = UDim2.new(1, 0, 0.5, 0), BackgroundColor3 = OFF_TRACK, ZIndex = 47,
-    }, row)
-    homeCorner(sw, 10)
-    local knob = mk("Frame", {
-        Size = UDim2.fromOffset(14, 14), Position = UDim2.new(0, 3, 0.5, -7),
-        BackgroundColor3 = HOME_MUTED, ZIndex = 48,
-    }, sw)
-    homeCorner(knob, 7)
-    return function(on)
-        homeTween(sw, 0.12, { BackgroundColor3 = on and HOME_COLORS.Purple or OFF_TRACK })
-        homeTween(knob, 0.12, {
-            Position = on and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7),
-            BackgroundColor3 = on and HOME_COLORS.White or HOME_MUTED,
-        })
-    end
-end
 
-local function rowButton(row)
-    return mk("TextButton", { Size = UDim2.fromScale(1, 1), ZIndex = 49, BackgroundTransparency = 1 }, row)
-end
 
 -- interruptor de um recurso do motor
-local function addFeature(body, label, name, desc)
-    local row = newRow(body, desc and 40 or 36)
-    rowLabel(row, label, desc)
-    local setVisual = makeSwitch(row)
-    uiSet[name] = uiSet[name] or {}
-    table.insert(uiSet[name], setVisual)
-    setVisual(S.On[name] or false)
-    VXRefresh[#VXRefresh + 1] = function() setVisual(S.On[name] or false) end
-    rowButton(row).MouseButton1Click:Connect(function()
-        Killer.toggle(name, not (S.On[name] or false))
-    end)
-end
 
 -- interruptor de uma opcao booleana
-local function addSetting(body, label, key, desc, onChange)
-    local row = newRow(body, desc and 40 or 36)
-    rowLabel(row, label, desc)
-    local setVisual = makeSwitch(row)
-    setVisual(S[key] and true or false)
-    local shown = S[key]
-    VXRefresh[#VXRefresh + 1] = function()
-        setVisual(S[key] and true or false)
-        if onChange and shown ~= S[key] then shown = S[key] onChange(S[key]) end
-    end
-    renderers[#renderers + 1] = function() setVisual(S[key] and true or false) end
-    rowButton(row).MouseButton1Click:Connect(function()
-        S[key] = not S[key]
-        setVisual(S[key])
-        if onChange then onChange(S[key]) end
-        Killer.save()
-    end)
-end
 
 -- troca de valor tocando (cicla pelas opcoes)
-local function addCycle(body, label, key, options)
-    local row = newRow(body, 36)
-    rowLabel(row, label, nil, 112)
-    local btn = mk("TextButton", {
-        Size = UDim2.fromOffset(104, 24), AnchorPoint = Vector2.new(1, 0.5),
-        Position = UDim2.new(1, 0, 0.5, 0), BackgroundColor3 = ROW_BG,
-        FontFace = VXFont.Bold, TextSize = 10, TextColor3 = HOME_COLORS.PurpleBright, ZIndex = 48,
-    }, row)
-    homeCorner(btn, 8)
-    homeStroke(btn, HOME_COLORS.PurpleDark, 1, 0.1)
-    local function render() btn.Text = tostring(S[key]) .. "  ▼" end
-    render()
-    VXRefresh[#VXRefresh + 1] = render
-    renderers[#renderers + 1] = render
-    btn.MouseButton1Click:Connect(function()
-        local idx = 1
-        for i = 1, #options do
-            if options[i] == S[key] then idx = i break end
-        end
-        S[key] = options[(idx % #options) + 1]
-        render()
-        Killer.save()
-    end)
-end
 
--- slider (arrastar com dedo ou mouse)
-local activeSlider
-UserInputService.InputChanged:Connect(function(input)
-    if activeSlider and (input.UserInputType == Enum.UserInputType.MouseMovement
-        or input.UserInputType == Enum.UserInputType.Touch) then
-        activeSlider(input.Position.X, input.Position.Y)
-    end
-end)
-
-local function addSlider(body, label, key, min, max, step, suffix)
-    local row = newRow(body, 46)
-    local decimals = step >= 1 and 0 or (step >= 0.1 and 1 or 2)
-    local valueLabel = mk("TextLabel", {
-        Size = UDim2.fromOffset(60, 22), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 3),
-        FontFace = VXFont.Bold, TextSize = 11, TextColor3 = HOME_COLORS.PurpleBright,
-        TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 47,
-    }, row)
-    valueLabel.BackgroundTransparency = 0
-    valueLabel.BackgroundColor3 = ROW_BG
-    homeCorner(valueLabel, 7)
-    rowLabel(row, label, nil, 64)
-    -- o rotulo ocupa so a linha de cima
-    for _, ch in ipairs(row:GetChildren()) do
-        if ch:IsA("TextLabel") and ch ~= valueLabel then
-            ch.Size = UDim2.new(1, -64, 0, 22)
-            ch.Position = UDim2.fromOffset(0, 3)
-        end
-    end
-    local track = mk("Frame", {
-        Size = UDim2.new(1, 0, 0, 6), Position = UDim2.fromOffset(0, 32),
-        BackgroundColor3 = OFF_TRACK, ZIndex = 47,
-    }, row)
-    homeCorner(track, 3)
-    local fill = mk("Frame", {
-        Size = UDim2.new(0, 0, 1, 0), BackgroundColor3 = HOME_COLORS.Purple, ZIndex = 48,
-    }, track)
-    homeCorner(fill, 3)
-    local knob = mk("Frame", {
-        Size = UDim2.fromOffset(14, 14), AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.new(0, 0, 0.5, 0), BackgroundColor3 = HOME_COLORS.White, ZIndex = 49,
-    }, track)
-    homeCorner(knob, 7)
-    homeStroke(knob, HOME_COLORS.Purple, 2, 0)
-
-    local function render()
-        local v = S[key]
-        local f = math.clamp((v - min) / (max - min), 0, 1)
-        fill.Size = UDim2.new(f, 0, 1, 0)
-        knob.Position = UDim2.new(f, 0, 0.5, 0)
-        valueLabel.Text = string.format("%." .. decimals .. "f", v) .. (suffix or "")
-    end
-    render()
-    VXRefresh[#VXRefresh + 1] = render
-    renderers[#renderers + 1] = render
-
-    local function setFromX(x)
-        local w = track.AbsoluteSize.X
-        if w <= 0 then return end
-        local f = math.clamp((x - track.AbsolutePosition.X) / w, 0, 1)
-        local v = min + (max - min) * f
-        v = math.floor(v / step + 0.5) * step
-        v = math.clamp(v, min, max)
-        S[key] = tonumber(string.format("%.4f", v))
-        render()
-    end
-
-    local hit = mk("TextButton", {
-        Size = UDim2.new(1, 0, 0, 28), Position = UDim2.fromOffset(0, 22), ZIndex = 50, BackgroundTransparency = 1,
-    }, row)
-    hit.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1
-            or input.UserInputType == Enum.UserInputType.Touch then
-            activeSlider = setFromX
-            page.ScrollingEnabled = false
-            setFromX(input.Position.X)
-            input.Changed:Connect(function()
-                if input.UserInputState == Enum.UserInputState.End then
-                    if activeSlider == setFromX then activeSlider = nil end
-                    page.ScrollingEnabled = true
-                    Killer.save()
-                end
-            end)
-        end
-    end)
-end
 
 -- varias opcoes marcaveis (Silent Aim)
-local function addChips(body, options, sel)
-    local wrap = mk("Frame", {
-        Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundTransparency = 1, LayoutOrder = nextOrder(), ZIndex = 46,
-    }, body)
-    mk("UIGridLayout", {
-        CellSize = UDim2.new(0.5, -3, 0, 26), CellPadding = UDim2.fromOffset(6, 6),
-        SortOrder = Enum.SortOrder.LayoutOrder,
-    }, wrap)
-    mk("UIPadding", { PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6) }, wrap)
-    for i = 1, #options do
-        local name = options[i]
-        local chip = mk("TextButton", {
-            LayoutOrder = i, FontFace = VXFont.Bold, Text = name, TextSize = 9,
-            TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 47,
-        }, wrap)
-        homeCorner(chip, 8)
-        local stroke = homeStroke(chip, HOME_COLORS.Purple, 1, 0.3)
-        chip.TextXAlignment = Enum.TextXAlignment.Left
-        mk("UIPadding", { PaddingLeft = UDim.new(0, 24), PaddingRight = UDim.new(0, 4) }, chip)
-        local mark = mk("Frame", {
-            Size = UDim2.fromOffset(9, 9), Position = UDim2.new(0, -16, 0.5, -4),
-            BorderSizePixel = 0, ZIndex = 48,
-        }, chip)
-        homeCorner(mark, 2)
-        local markStroke = homeStroke(mark, HOME_MUTED, 1, 0.3)
-        local function render()
-            local on = sel[name] == true
-            chip.BackgroundColor3 = on and HOME_COLORS.PurpleDark or ROW_BG
-            chip.TextColor3 = on and HOME_COLORS.White or HOME_MUTED
-            stroke.Transparency = on and 0.15 or 0.7
-            mark.BackgroundColor3 = HOME_COLORS.PurpleBright
-            mark.BackgroundTransparency = on and 0 or 1
-            markStroke.Transparency = on and 1 or 0.3
-        end
-        render()
-        VXRefresh[#VXRefresh + 1] = render
-        renderers[#renderers + 1] = render
-        chip.MouseButton1Click:Connect(function()
-            sel[name] = not (sel[name] == true)
-            render()
-            Killer.save()
-        end)
-    end
-end
 
 
 
@@ -16575,22 +15899,7 @@ local LINE = Color3.fromRGB(58, 31, 107)
 local OFF_TRACK = Color3.fromRGB(58, 31, 107)
 local RED = Color3.fromRGB(220, 70, 110)
 
-local function mk(class, props, parent)
-    local o = Instance.new(class)
-    if o:IsA("GuiObject") then
-        o.BorderSizePixel = 0
-        if class == "TextButton" then
-            o.AutoButtonColor = false
-            o.Text = ""
-        elseif class == "TextLabel" then
-            o.BackgroundTransparency = 1
-            o.Text = ""
-        end
-    end
-    for k, v in pairs(props) do o[k] = v end
-    o.Parent = parent
-    return o
-end
+local mk = VXMk
 
 local orderCounter = 0
 local function nextOrder()
@@ -16660,10 +15969,18 @@ local uiSet = {}        -- nome do recurso -> lista de funcoes que atualizam int
 local renderers = {}    -- funcoes que redesenham controles a partir de S
 local cardList = {}     -- para atualizar os selos ON/OFF
 
-local function refreshBadges()
-    VXRefreshCards(cardList, S.On)
-    VXStripCount(msgLabel, S.On)
-end
+local kit = VXKit({
+    S = S, uiSet = uiSet, multi = true, renderers = renderers,
+    nextOrder = nextOrder, cardList = cardList, page = page, msgLabel = msgLabel,
+    input = UserInputService, corner = homeCorner, stroke = homeStroke, tween = homeTween,
+    colors = HOME_COLORS, muted = HOME_MUTED, card = CARD_BG, row = ROW_BG, line = LINE, track = OFF_TRACK,
+    save = function() Misc.save() end,
+    toggle = function(name, on) Misc.toggle(name, on) end,
+})
+local newCard, refreshBadges = kit.newCard, kit.refreshBadges
+local newRow, rowLabel, makeSwitch, rowButton = kit.newRow, kit.rowLabel, kit.makeSwitch, kit.rowButton
+local addFeature, addSetting, addCycle = kit.addFeature, kit.addSetting, kit.addCycle
+local addSlider, addChips = kit.addSlider, kit.addChips
 
 local function refreshAll()
     for _, fn in ipairs(renderers) do pcall(fn) end
@@ -16672,258 +15989,19 @@ local function refreshAll()
     end
 end
 
-local function newCard(col, title, features, open)
-    local body, entry = VXNewCard(col, title, features, open, nextOrder(), {
-        card = CARD_BG, muted = HOME_MUTED, white = HOME_COLORS.White,
-        accent = HOME_COLORS.Purple, bright = HOME_COLORS.PurpleBright,
-    })
-    cardList[#cardList + 1] = entry
-    return body
-end
 
-local function newRow(body, height)
-    local row = mk("Frame", {
-        Size = UDim2.new(1, 0, 0, height), BackgroundTransparency = 1,
-        LayoutOrder = nextOrder(), ZIndex = 46,
-    }, body)
-    mk("Frame", {
-        Size = UDim2.new(1, 0, 0, 1), BackgroundColor3 = LINE, BackgroundTransparency = 0.45, ZIndex = 46,
-    }, row)
-    return row
-end
 
-local function rowLabel(row, text, desc, rightPad)
-    mk("TextLabel", {
-        Size = UDim2.new(1, -(rightPad or 52), 0, desc and 20 or 36),
-        Position = UDim2.fromOffset(0, desc and 4 or 0),
-        FontFace = VXFont.Medium, Text = text, TextSize = 11, TextColor3 = HOME_COLORS.White,
-        TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 47,
-    }, row)
-    if desc then
-        mk("TextLabel", {
-            Size = UDim2.new(1, -(rightPad or 52), 0, 14), Position = UDim2.fromOffset(0, 22),
-            FontFace = VXFont.Regular, Text = desc, TextSize = 9, TextColor3 = HOME_MUTED,
-            TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 47,
-        }, row)
-    end
-end
 
-local function makeSwitch(row)
-    local sw = mk("Frame", {
-        Size = UDim2.fromOffset(36, 20), AnchorPoint = Vector2.new(1, 0.5),
-        Position = UDim2.new(1, 0, 0.5, 0), BackgroundColor3 = OFF_TRACK, ZIndex = 47,
-    }, row)
-    homeCorner(sw, 10)
-    local knob = mk("Frame", {
-        Size = UDim2.fromOffset(14, 14), Position = UDim2.new(0, 3, 0.5, -7),
-        BackgroundColor3 = HOME_MUTED, ZIndex = 48,
-    }, sw)
-    homeCorner(knob, 7)
-    return function(on)
-        homeTween(sw, 0.12, { BackgroundColor3 = on and HOME_COLORS.Purple or OFF_TRACK })
-        homeTween(knob, 0.12, {
-            Position = on and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7),
-            BackgroundColor3 = on and HOME_COLORS.White or HOME_MUTED,
-        })
-    end
-end
 
-local function rowButton(row)
-    return mk("TextButton", { Size = UDim2.fromScale(1, 1), ZIndex = 49, BackgroundTransparency = 1 }, row)
-end
 
 -- interruptor de um recurso do motor
-local function addFeature(body, label, name, desc)
-    local row = newRow(body, desc and 40 or 36)
-    rowLabel(row, label, desc)
-    local setVisual = makeSwitch(row)
-    uiSet[name] = uiSet[name] or {}
-    table.insert(uiSet[name], setVisual)
-    setVisual(S.On[name] or false)
-    VXRefresh[#VXRefresh + 1] = function() setVisual(S.On[name] or false) end
-    rowButton(row).MouseButton1Click:Connect(function()
-        Misc.toggle(name, not (S.On[name] or false))
-    end)
-end
 
 -- interruptor de uma opcao booleana
-local function addSetting(body, label, key, desc, onChange)
-    local row = newRow(body, desc and 40 or 36)
-    rowLabel(row, label, desc)
-    local setVisual = makeSwitch(row)
-    setVisual(S[key] and true or false)
-    local shown = S[key]
-    VXRefresh[#VXRefresh + 1] = function()
-        setVisual(S[key] and true or false)
-        if onChange and shown ~= S[key] then shown = S[key] onChange(S[key]) end
-    end
-    renderers[#renderers + 1] = function() setVisual(S[key] and true or false) end
-    rowButton(row).MouseButton1Click:Connect(function()
-        S[key] = not S[key]
-        setVisual(S[key])
-        if onChange then onChange(S[key]) end
-        Misc.save()
-    end)
-end
 
 -- troca de valor tocando (cicla pelas opcoes)
-local function addCycle(body, label, key, options)
-    local row = newRow(body, 36)
-    rowLabel(row, label, nil, 112)
-    local btn = mk("TextButton", {
-        Size = UDim2.fromOffset(104, 24), AnchorPoint = Vector2.new(1, 0.5),
-        Position = UDim2.new(1, 0, 0.5, 0), BackgroundColor3 = ROW_BG,
-        FontFace = VXFont.Bold, TextSize = 10, TextColor3 = HOME_COLORS.PurpleBright, ZIndex = 48,
-    }, row)
-    homeCorner(btn, 8)
-    homeStroke(btn, HOME_COLORS.PurpleDark, 1, 0.1)
-    local function render() btn.Text = tostring(S[key]) .. "  ▼" end
-    render()
-    VXRefresh[#VXRefresh + 1] = render
-    renderers[#renderers + 1] = render
-    btn.MouseButton1Click:Connect(function()
-        local idx = 1
-        for i = 1, #options do
-            if options[i] == S[key] then idx = i break end
-        end
-        S[key] = options[(idx % #options) + 1]
-        render()
-        Misc.save()
-    end)
-end
 
--- slider (arrastar com dedo ou mouse)
-local activeSlider
-UserInputService.InputChanged:Connect(function(input)
-    if activeSlider and (input.UserInputType == Enum.UserInputType.MouseMovement
-        or input.UserInputType == Enum.UserInputType.Touch) then
-        activeSlider(input.Position.X, input.Position.Y)
-    end
-end)
-
-local function addSlider(body, label, key, min, max, step, suffix)
-    local row = newRow(body, 46)
-    local decimals = step >= 1 and 0 or (step >= 0.1 and 1 or 2)
-    local valueLabel = mk("TextLabel", {
-        Size = UDim2.fromOffset(60, 22), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 3),
-        FontFace = VXFont.Bold, TextSize = 11, TextColor3 = HOME_COLORS.PurpleBright,
-        TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 47,
-    }, row)
-    valueLabel.BackgroundTransparency = 0
-    valueLabel.BackgroundColor3 = ROW_BG
-    homeCorner(valueLabel, 7)
-    rowLabel(row, label, nil, 64)
-    -- o rotulo ocupa so a linha de cima
-    for _, ch in ipairs(row:GetChildren()) do
-        if ch:IsA("TextLabel") and ch ~= valueLabel then
-            ch.Size = UDim2.new(1, -64, 0, 22)
-            ch.Position = UDim2.fromOffset(0, 3)
-        end
-    end
-    local track = mk("Frame", {
-        Size = UDim2.new(1, 0, 0, 6), Position = UDim2.fromOffset(0, 32),
-        BackgroundColor3 = OFF_TRACK, ZIndex = 47,
-    }, row)
-    homeCorner(track, 3)
-    local fill = mk("Frame", {
-        Size = UDim2.new(0, 0, 1, 0), BackgroundColor3 = HOME_COLORS.Purple, ZIndex = 48,
-    }, track)
-    homeCorner(fill, 3)
-    local knob = mk("Frame", {
-        Size = UDim2.fromOffset(14, 14), AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.new(0, 0, 0.5, 0), BackgroundColor3 = HOME_COLORS.White, ZIndex = 49,
-    }, track)
-    homeCorner(knob, 7)
-    homeStroke(knob, HOME_COLORS.Purple, 2, 0)
-
-    local function render()
-        local v = S[key]
-        local f = math.clamp((v - min) / (max - min), 0, 1)
-        fill.Size = UDim2.new(f, 0, 1, 0)
-        knob.Position = UDim2.new(f, 0, 0.5, 0)
-        valueLabel.Text = string.format("%." .. decimals .. "f", v) .. (suffix or "")
-    end
-    render()
-    VXRefresh[#VXRefresh + 1] = render
-    renderers[#renderers + 1] = render
-
-    local function setFromX(x)
-        local w = track.AbsoluteSize.X
-        if w <= 0 then return end
-        local f = math.clamp((x - track.AbsolutePosition.X) / w, 0, 1)
-        local v = min + (max - min) * f
-        v = math.floor(v / step + 0.5) * step
-        v = math.clamp(v, min, max)
-        S[key] = tonumber(string.format("%.4f", v))
-        render()
-    end
-
-    local hit = mk("TextButton", {
-        Size = UDim2.new(1, 0, 0, 28), Position = UDim2.fromOffset(0, 22), ZIndex = 50, BackgroundTransparency = 1,
-    }, row)
-    hit.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1
-            or input.UserInputType == Enum.UserInputType.Touch then
-            activeSlider = setFromX
-            page.ScrollingEnabled = false
-            setFromX(input.Position.X)
-            input.Changed:Connect(function()
-                if input.UserInputState == Enum.UserInputState.End then
-                    if activeSlider == setFromX then activeSlider = nil end
-                    page.ScrollingEnabled = true
-                    Misc.save()
-                end
-            end)
-        end
-    end)
-end
 
 -- varias opcoes marcaveis (Silent Aim)
-local function addChips(body, options, sel)
-    local wrap = mk("Frame", {
-        Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundTransparency = 1, LayoutOrder = nextOrder(), ZIndex = 46,
-    }, body)
-    mk("UIGridLayout", {
-        CellSize = UDim2.new(0.5, -3, 0, 26), CellPadding = UDim2.fromOffset(6, 6),
-        SortOrder = Enum.SortOrder.LayoutOrder,
-    }, wrap)
-    mk("UIPadding", { PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6) }, wrap)
-    for i = 1, #options do
-        local name = options[i]
-        local chip = mk("TextButton", {
-            LayoutOrder = i, FontFace = VXFont.Bold, Text = name, TextSize = 9,
-            TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 47,
-        }, wrap)
-        homeCorner(chip, 8)
-        local stroke = homeStroke(chip, HOME_COLORS.Purple, 1, 0.3)
-        chip.TextXAlignment = Enum.TextXAlignment.Left
-        mk("UIPadding", { PaddingLeft = UDim.new(0, 24), PaddingRight = UDim.new(0, 4) }, chip)
-        local mark = mk("Frame", {
-            Size = UDim2.fromOffset(9, 9), Position = UDim2.new(0, -16, 0.5, -4),
-            BorderSizePixel = 0, ZIndex = 48,
-        }, chip)
-        homeCorner(mark, 2)
-        local markStroke = homeStroke(mark, HOME_MUTED, 1, 0.3)
-        local function render()
-            local on = sel[name] == true
-            chip.BackgroundColor3 = on and HOME_COLORS.PurpleDark or ROW_BG
-            chip.TextColor3 = on and HOME_COLORS.White or HOME_MUTED
-            stroke.Transparency = on and 0.15 or 0.7
-            mark.BackgroundColor3 = HOME_COLORS.PurpleBright
-            mark.BackgroundTransparency = on and 0 or 1
-            markStroke.Transparency = on and 1 or 0.3
-        end
-        render()
-        VXRefresh[#VXRefresh + 1] = render
-        renderers[#renderers + 1] = render
-        chip.MouseButton1Click:Connect(function()
-            sel[name] = not (sel[name] == true)
-            render()
-            Misc.save()
-        end)
-    end
-end
 
 
 
