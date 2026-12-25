@@ -9225,12 +9225,12 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
         local keys = {}
         for k in pairs(vals) do keys[#keys + 1] = k end
         table.sort(keys)
-        local id = byKey and table.concat(keys, "|") or "veeronica"
+        local id = "gc:" .. (byKey and table.concat(keys, "|") or "veeronica") -- nunca igual a um nome de atributo
         local hit = gcCache[id]
         if not hit or os.clock() - hit.at > 5 then
             hit = { at = os.clock(), list = setmetatable({}, { __mode = "v" }) }
             for _, t in pairs(getgc(true)) do
-                if type(t) == "table" then
+                if type(t) == "table" and t ~= gcCache and t ~= vals then
                     local match = (not byKey) and rawget(t, "DisplayName") == "Veeronica"
                     if byKey then
                         for _, k in ipairs(keys) do
