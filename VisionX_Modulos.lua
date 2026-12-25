@@ -89,7 +89,7 @@ function VXNewCard(col, title, features, open, order, c)
         line.Visible = body.Visible
     end
     arrow()
-    VXC(header.MouseButton1Click, function()
+    header.MouseButton1Click:Connect(function()
         body.Visible = not body.Visible
         arrow()
     end)
@@ -170,7 +170,7 @@ function VXStrip(strip, label, diag, off, c)
     vxStrips[label] = d
     vxShowCount(label)
     -- mensagens temporarias aparecem e depois voltam para a contagem
-    VXC(label:GetPropertyChangedSignal("Text"), function()
+    label:GetPropertyChangedSignal("Text"):Connect(function()
         if d.busy then return end
         local token = {}
         d.message = token
@@ -295,7 +295,7 @@ function VXKit(env)
         end
         setVisual(S.On[name] or false)
         VXRefresh[#VXRefresh + 1] = function() setVisual(S.On[name] or false) end
-        VXC(rowButton(row).MouseButton1Click, function()
+        rowButton(row).MouseButton1Click:Connect(function()
             env.toggle(name, not (S.On[name] or false))
         end)
     end
@@ -311,7 +311,7 @@ function VXKit(env)
             if onChange and shown ~= S[key] then shown = S[key] onChange(S[key]) end
         end
         if renderers then renderers[#renderers + 1] = function() setVisual(S[key] and true or false) end end
-        VXC(rowButton(row).MouseButton1Click, function()
+        rowButton(row).MouseButton1Click:Connect(function()
             S[key] = not S[key]
             setVisual(S[key])
             if onChange then onChange(S[key]) end
@@ -333,7 +333,7 @@ function VXKit(env)
         render()
         VXRefresh[#VXRefresh + 1] = render
         if renderers then renderers[#renderers + 1] = render end
-        VXC(btn.MouseButton1Click, function()
+        btn.MouseButton1Click:Connect(function()
             local idx = 1
             for i = 1, #options do
                 if options[i] == S[key] then idx = i break end
@@ -346,7 +346,7 @@ function VXKit(env)
 
     -- slider (arrastar com dedo ou mouse)
     local activeSlider
-    VXC(UserInputService.InputChanged, function(input)
+    UserInputService.InputChanged:Connect(function(input)
         if activeSlider and (input.UserInputType == Enum.UserInputType.MouseMovement
             or input.UserInputType == Enum.UserInputType.Touch) then
             activeSlider(input.Position.X)
@@ -413,13 +413,13 @@ function VXKit(env)
         local hit = mk("TextButton", {
             Size = UDim2.new(1, 0, 0, 28), Position = UDim2.fromOffset(0, 22), ZIndex = 50, BackgroundTransparency = 1,
         }, row)
-        VXC(hit.InputBegan, function(input)
+        hit.InputBegan:Connect(function(input)
             if input.UserInputType == Enum.UserInputType.MouseButton1
                 or input.UserInputType == Enum.UserInputType.Touch then
                 activeSlider = setFromX
                 page.ScrollingEnabled = false
                 setFromX(input.Position.X)
-                VXC(input.Changed, function()
+                input.Changed:Connect(function()
                     if input.UserInputState == Enum.UserInputState.End then
                         if activeSlider == setFromX then activeSlider = nil end
                         page.ScrollingEnabled = true
@@ -468,7 +468,7 @@ function VXKit(env)
             render()
             VXRefresh[#VXRefresh + 1] = render
             if renderers then renderers[#renderers + 1] = render end
-            VXC(chip.MouseButton1Click, function()
+            chip.MouseButton1Click:Connect(function()
                 sel[name] = not (sel[name] == true)
                 render()
                 env.save()
@@ -520,10 +520,6 @@ function VXTabBar(parent, order, names, colors, bg)
     return buttons, bar
 end
 if not M then warn("[VisionX] carregue o menu antes dos modulos") return end
-VXC = VXC or function(signal, fn) return signal:Connect(fn) end
-VXI = VXI or function(class, parent) return Instance.new(class, parent) end
-VXDraw = VXDraw or function(class) return Drawing.new(class) end
-VXBind = VXBind or function(service, name, priority, fn) service:BindToRenderStep(name, priority, fn) end
 
 -- Organizacao das abas geradas por spec: junta cards repetidos, ordena personagens (A-Z) e equilibra as colunas
 VX.__vxOrganize = function(tab, opts)
@@ -827,7 +823,7 @@ local function refreshTracker()
         if v then any = true break end
     end
     if any and not trackConn then
-        trackConn = VXC(RunService.Heartbeat, function()
+        trackConn = RunService.Heartbeat:Connect(function()
             local ok, e = pcall(trackStep)
             if not ok then Combat.err("tracker", e) end
         end)
@@ -1059,10 +1055,10 @@ local function ensureBound()
     if bound then return end
     bound = true
     local ok = pcall(function()
-        VXBind(RunService, BIND, Enum.RenderPriority.Camera.Value + 1, renderStep)
+        RunService:BindToRenderStep(BIND, Enum.RenderPriority.Camera.Value + 1, renderStep)
     end)
     if not ok then
-        rsConn = VXC(RunService.RenderStepped, renderStep)
+        rsConn = RunService.RenderStepped:Connect(renderStep)
     end
 end
 
@@ -1128,7 +1124,7 @@ local function rewireAnim()
     local hum = ch:FindFirstChildOfClass("Humanoid") or ch:WaitForChild("Humanoid", 5)
     local animator = hum and (hum:FindFirstChildOfClass("Animator") or hum:WaitForChild("Animator", 3))
     if not animator or my ~= animGen then return end
-    animConn = VXC(animator.AnimationPlayed, function(track)
+    animConn = animator.AnimationPlayed:Connect(function(track)
         local id = animIdOf(track)
         if not id then return end
         for key, w in pairs(animWatch) do
@@ -1152,7 +1148,7 @@ local initDone = false
 local function initEvents()
     if initDone then return end
     initDone = true
-    VXC(lp.CharacterAdded, function(ch)
+    lp.CharacterAdded:Connect(function(ch)
         task.spawn(rewireAnim)
         for key, fn in pairs(charWatch) do
             task.spawn(function()
@@ -1640,8 +1636,8 @@ do
                 local function done()
                     if token == mine then Combat.removeJob("Plasma") end
                 end
-                VXC(track.Stopped, done)
-                VXC(track.Ended, done)
+                track.Stopped:Connect(done)
+                track.Ended:Connect(done)
                 Combat.addJob("Plasma", function()
                     local root = myRoot()
                     if not root or token ~= mine or os.clock() - t0 > 12 then
@@ -2466,7 +2462,7 @@ local function updateAimButton()
         pcall(function() aimBtn.Draggable = true end)
         homeCorner(aimBtn, 19)
         homeStroke(aimBtn, HOME_COLORS.Purple, 1.5, 0)
-        VXC(aimBtn.MouseButton1Click, function()
+        aimBtn.MouseButton1Click:Connect(function()
             Combat.toggle("Manual", not (S.On.Manual or false))
         end)
     elseif not want and aimBtn then
@@ -2636,13 +2632,13 @@ Combat.onMsg = function(msg)
     msgLabel.TextColor3 = HOME_COLORS.PurpleBright
 end
 
-VXC(offBtn.MouseButton1Click, function()
+offBtn.MouseButton1Click:Connect(function()
     Combat.disableAll()
     msgLabel.Text = "Tudo desligado."
     msgLabel.TextColor3 = HOME_MUTED
 end)
 
-VXC(diagBtn.MouseButton1Click, function()
+diagBtn.MouseButton1Click:Connect(function()
     diagBox.Visible = not diagBox.Visible
     if diagBox.Visible then
         local ok, text = pcall(Combat.diagnose)
@@ -2735,7 +2731,7 @@ local function getContainer()
     if container and container.Parent then return container end
     local parent = guiParent()
     if not parent then return nil end
-    container = VXI("Folder")
+    container = Instance.new("Folder")
     container.Name = "VisionXVisuals"
     local ok = pcall(function() container.Parent = parent end)
     if not ok then
@@ -2889,7 +2885,7 @@ local function buildEntry(inst, kind, root)
     local e = { kind = kind, root = root }
 
     -- o Highlight so e criado (em applyEntry) quando vai aparecer: desligado tambem ocupa vaga no Roblox
-    local box = VXI("BillboardGui")
+    local box = Instance.new("BillboardGui")
     box.Name = "B"
     box.AlwaysOnTop = true
     box.LightInfluence = 0
@@ -2923,7 +2919,7 @@ local function buildEntry(inst, kind, root)
         if i % 2 == 1 then f.Size = UDim2.new(L, 0, 0, 2) else f.Size = UDim2.new(0, 2, T, 0) end
     end
 
-    local label = VXI("BillboardGui")
+    local label = Instance.new("BillboardGui")
     label.Name = "L"
     label.AlwaysOnTop = true
     label.LightInfluence = 0
@@ -3228,7 +3224,7 @@ end
 
 function SSim.start()
     if SSim.conn then return end
-    SSim.conn = VXC(game:GetService("RunService").Heartbeat, function(dt)
+    SSim.conn = game:GetService("RunService").Heartbeat:Connect(function(dt)
         local fine, why = pcall(SSim.smooth, math.min(dt, 0.1))
         if not fine then Visuals.err("ESP", why) end
         SSim.acc = SSim.acc + dt
@@ -3355,7 +3351,7 @@ local function applyEntry(inst, e, showEsp, dist)
         else
             local cont = not hl and getContainer()
             if cont then
-                hl = VXI("Highlight")
+                hl = Instance.new("Highlight")
                 hl.Name = "H"
                 hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
                 hl.FillTransparency = 1
@@ -3616,7 +3612,7 @@ local function itemSync(ing, pf)
     if itemBound ~= ing then
         itemStop()
         itemBound = ing
-        itemConn = VXC(ing.DescendantAdded, function(d) pcall(itemCandidate, d, playersFolder()) end)
+        itemConn = ing.DescendantAdded:Connect(function(d) pcall(itemCandidate, d, playersFolder()) end)
         itemNext = 0
     end
     local now = os.clock()
@@ -3795,7 +3791,7 @@ local function startEsp()
     if espConn then return end
     if not getContainer() then return false, "sem lugar para desenhar (gethui/CoreGui)" end
     local acc = 1
-    espConn = VXC(game:GetService("RunService").Heartbeat, function(dt)
+    espConn = game:GetService("RunService").Heartbeat:Connect(function(dt)
         acc = acc + dt
         if acc < 0.12 then return end
         acc = 0
@@ -3840,7 +3836,7 @@ local function tracerStep()
     for inst, e in pairs(entries) do
         if e.kind == "Survivor" or e.kind == "Killer" then
             if not e.line then
-                local ok, line = pcall(function() return VXDraw("Line") end)
+                local ok, line = pcall(function() return Drawing.new("Line") end)
                 if ok then
                     e.line = line
                     e.lnVis, e.lnFrom, e.lnTo, e.lnCol, e.lnTh = nil, nil, nil, nil, nil   -- linha nova: sem cache
@@ -3925,7 +3921,7 @@ end
 local function lgHookAtm(atm)
     if LG.AtmConns[atm] then return end
     lgAtm(atm)
-    LG.AtmConns[atm] = VXC(atm.Changed, function()
+    LG.AtmConns[atm] = atm.Changed:Connect(function()
         if LG.Active.NoFog then lgAtm(atm) end
     end)
 end
@@ -3946,8 +3942,8 @@ end
 local function lgSync()
     local any = next(LG.Active) ~= nil
     if any and #LG.Conns == 0 then
-        LG.Conns[1] = VXC(Lighting.Changed, function() lgApply() end)
-        LG.Conns[2] = VXC(Lighting.ChildAdded, function(ch)
+        LG.Conns[1] = Lighting.Changed:Connect(function() lgApply() end)
+        LG.Conns[2] = Lighting.ChildAdded:Connect(function(ch)
             if LG.Active.NoFog and ch:IsA("Atmosphere") then lgHookAtm(ch) end
         end)
     elseif not any then
@@ -4007,7 +4003,7 @@ local function camSync()
     local need = S.On.FovChanger or S.On.ZoomUnlock
     if need and not camBound then
         camBound = true
-        VXBind(game:GetService("RunService"), camName, Enum.RenderPriority.Camera.Value + 2, camStep)
+        game:GetService("RunService"):BindToRenderStep(camName, Enum.RenderPriority.Camera.Value + 2, camStep)
     elseif not need and camBound then
         camBound = false
         pcall(function() game:GetService("RunService"):UnbindFromRenderStep(camName) end)
@@ -4046,7 +4042,7 @@ F.Tracers = {
         if ok and r1 == false then return false, r2 end
         if not tracerBound then
             tracerBound = true
-            VXBind(game:GetService("RunService"), tracerName, Enum.RenderPriority.Camera.Value + 3, function()
+            game:GetService("RunService"):BindToRenderStep(tracerName, Enum.RenderPriority.Camera.Value + 3, function()
                 local okk, e = pcall(tracerStep)
                 if not okk then Visuals.err("Tracers", e) end
             end)
@@ -4134,7 +4130,7 @@ do
                 end
                 local len = (e - a).Magnitude
                 if len < 0.01 then return nil end
-                local part = VXI("Part")
+                local part = Instance.new("Part")
                 part.Name = "VX_ProjLine_" .. tostring(p.UUID or "x")
                 part.Anchored, part.CanCollide, part.CanQuery, part.CanTouch, part.CastShadow = true, false, false, false, false
                 part.Size = Vector3.new(th, th, len)
@@ -4143,7 +4139,7 @@ do
                 part.Color = colorNow()
                 part.Transparency = 0.5
                 part.Parent = workspace
-                local box = VXI("BoxHandleAdornment")
+                local box = Instance.new("BoxHandleAdornment")
                 box.Size = part.Size
                 box.AlwaysOnTop = true
                 box.ZIndex = 10
@@ -4154,7 +4150,7 @@ do
                 box.Parent = part
                 return part, box, e, th
             end
-            ProjConn = VXC(RunService.Heartbeat, function(dt)
+            ProjConn = RunService.Heartbeat:Connect(function(dt)
                 local list = Repl.Projectiles
                 if not list then return end
                 local life = tonumber(S.ProjLife) or 3
@@ -4328,7 +4324,7 @@ if aD<0.01 then destroyVisual(aA);return end
 if aA.Part and aA.Part.Parent and aA.From==aB and aA.To==aC then return end
 aA.From,aA.To=aB,aC
 if not aA.Part then
-local aE=VXI("Part")
+local aE=Instance.new"Part"
 aE.Name="EstimatedWindup"
 aE.Anchored=true
 aE.CanCollide=false
@@ -4337,7 +4333,7 @@ aE.CanTouch=false
 aE.CastShadow=false
 aE.Transparency=1
 aE.Parent=ap
-local aF=VXI("BoxHandleAdornment")
+local aF=Instance.new"BoxHandleAdornment"
 aF.Name="ApproximateDirection"
 aF.Adornee=aE
 aF.AlwaysOnTop=true
@@ -4757,12 +4753,12 @@ if ao then ao:Disconnect();ao=nil end
 for aB in pairs(aq)do removeCharacter(aB)end
 if ap then ap:Destroy();ap=nil end
 if not aA then return end
-ap=VXI("Folder")
+ap=Instance.new"Folder"
 ap.Name="ProjectileWindupPreview"
 ap.Parent=workspace
 as=at
 local acc=0
-ao=VXC(f.Heartbeat, function(dt)
+ao=f.Heartbeat:Connect(function(dt)
 acc=acc+dt
 if acc<1/31 then return end
 local aB=acc
@@ -5117,7 +5113,7 @@ local addSlider, addChips = kit.addSlider, kit.addChips
 
 -- slider (arrastar com dedo ou mouse)
 local activeSlider
-VXC(UserInputService.InputChanged, function(input)
+UserInputService.InputChanged:Connect(function(input)
     if activeSlider and (input.UserInputType == Enum.UserInputType.MouseMovement
         or input.UserInputType == Enum.UserInputType.Touch) then
         activeSlider(input.Position.X, input.Position.Y)
@@ -5274,13 +5270,13 @@ local function buildPicker()
         refresh(true)
     end
     local function bind(hit, fn)
-        VXC(hit.InputBegan, function(input)
+        hit.InputBegan:Connect(function(input)
             if input.UserInputType == Enum.UserInputType.MouseButton1
                 or input.UserInputType == Enum.UserInputType.Touch then
                 activeSlider = fn
                 page.ScrollingEnabled = false
                 fn(input.Position.X, input.Position.Y)
-                VXC(input.Changed, function()
+                input.Changed:Connect(function()
                     if input.UserInputState == Enum.UserInputState.End then
                         if activeSlider == fn then activeSlider = nil end
                         page.ScrollingEnabled = true
@@ -5299,8 +5295,8 @@ local function buildPicker()
         page.ScrollingEnabled = true
         Visuals.save()
     end
-    VXC(okBtn.MouseButton1Click, close)
-    VXC(overlay.MouseButton1Click, close)
+    okBtn.MouseButton1Click:Connect(close)
+    overlay.MouseButton1Click:Connect(close)
 
     function P.open(key, name, onChange)
         P.key, P.onChange = key, nil
@@ -5333,7 +5329,7 @@ local function addColor(body, label, key)
     end
     render()
     VXRefresh[#VXRefresh + 1] = render
-    VXC(btn.MouseButton1Click, function()
+    btn.MouseButton1Click:Connect(function()
         picker = picker or buildPicker()
         picker.open(key, label, render)
     end)
@@ -5504,13 +5500,13 @@ Visuals.onMsg = function(msg)
     msgLabel.TextColor3 = HOME_COLORS.PurpleBright
 end
 
-VXC(offBtn.MouseButton1Click, function()
+offBtn.MouseButton1Click:Connect(function()
     Visuals.disableAll()
     msgLabel.Text = "Tudo desligado."
     msgLabel.TextColor3 = HOME_MUTED
 end)
 
-VXC(diagBtn.MouseButton1Click, function()
+diagBtn.MouseButton1Click:Connect(function()
     diagBox.Visible = not diagBox.Visible
     if diagBox.Visible then
         local ok, text = pcall(Visuals.diagnose)
@@ -5886,7 +5882,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
         pct = math.clamp(tonumber(pct) or 0, 0, 25)
         local nv = folder:FindFirstChild(BOOST_NAME)
         if not nv then
-            nv = VXI("NumberValue")
+            nv = Instance.new("NumberValue")
             nv.Name = BOOST_NAME
             nv.Parent = folder
         end
@@ -5908,7 +5904,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
                     origChar = nil
                     needSave()
                     statsT = 0
-                    statsConn = VXC(RunService.Heartbeat, function(dt)
+                    statsConn = RunService.Heartbeat:Connect(function(dt)
                         statsT = statsT + dt
                         if statsT < 0.1 then return end
                         statsT = 0
@@ -5928,7 +5924,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
                     needSave()
                     infWasOn = true
                     infT = 0
-                    infConn = VXC(RunService.Heartbeat, function(dt)
+                    infConn = RunService.Heartbeat:Connect(function(dt)
                         infT = infT + dt
                         if infT < 0.1 then return end
                         infT = 0
@@ -5953,7 +5949,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
                 start = function()
                     if not getSpr() then return false, "modulo Sprinting nao encontrado" end
                     manT = 0
-                    manConn = VXC(RunService.Heartbeat, function(dt)
+                    manConn = RunService.Heartbeat:Connect(function(dt)
                         manT = manT + dt
                         if manT < 0.1 then return end
                         manT = 0
@@ -5984,7 +5980,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
                 start = function()
                     boostT = 0
                     pcall(applyBoost)
-                    boostConn = VXC(RunService.Heartbeat, function(dt)
+                    boostConn = RunService.Heartbeat:Connect(function(dt)
                         boostT = boostT + dt
                         if boostT < 0.25 then return end
                         boostT = 0
@@ -6001,7 +5997,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
                 return {
                     start = function()
                         if not getSpr() then return false, "modulo Sprinting nao encontrado" end
-                        conn = VXC(RunService.Heartbeat, function()
+                        conn = RunService.Heartbeat:Connect(function()
                             local ch = lp.Character
                             if not ch then return end
                             pcall(function()
@@ -6071,7 +6067,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
                         btn = pg and pg:FindFirstChild("SprintingButton", true)
                     end
                     if not btn then return false end
-                    conns[#conns + 1] = VXC(btn.Activated, function()
+                    conns[#conns + 1] = btn.Activated:Connect(function()
                         local nv = not held
                         setState(nv)
                         if not nv then return end
@@ -6092,12 +6088,12 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
                         alive = true
                         held = false
                         mobileBound = false
-                        conns[#conns + 1] = VXC(UserInputService.InputBegan, function(i)
+                        conns[#conns + 1] = UserInputService.InputBegan:Connect(function(i)
                             if not isSprintInput(i) then return end
                             local nv = not held
                             task.spawn(function() if alive then setState(nv) end end)
                         end)
-                        conns[#conns + 1] = VXC(UserInputService.InputEnded, function(i)
+                        conns[#conns + 1] = UserInputService.InputEnded:Connect(function(i)
                             if not isSprintInput(i) then return end
                             local keep = held
                             task.spawn(function() if alive then setState(keep) end end)
@@ -6111,7 +6107,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
                                 end
                             end)
                         end
-                        conns[#conns + 1] = VXC(lp.CharacterAdded, function()
+                        conns[#conns + 1] = lp.CharacterAdded:Connect(function()
                             held = false
                             task.spawn(function()
                                 task.wait(1)
@@ -6165,7 +6161,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
                 end
                 local function build(root)
                     destroyUi()
-                    gui = VXI("BillboardGui")
+                    gui = Instance.new("BillboardGui")
                     gui.Name = "VisionXLegitStamina"
                     gui.AlwaysOnTop = true
                     gui.Size = UDim2.fromOffset(140, 90)
@@ -6199,7 +6195,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
                     start = function()
                         if not getSpr() then return false, "modulo Sprinting nao encontrado" end
                         T, delay, exhausted, fullFor, fadeA = 100, 0, false, 0, nil
-                        conn = VXC(RunService.Heartbeat, function(dt)
+                        conn = RunService.Heartbeat:Connect(function(dt)
                             pcall(function()
                                 local sp = getSpr()
                                 local ch = lp.Character
@@ -6596,7 +6592,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
                 else
                     if not sol then sol = getFlowSolution(board) end
                     if sol and not M.helpers[input] and ui.Grid and ui.Grid.Parent then
-                        local folder = VXI("Folder")
+                        local folder = Instance.new("Folder")
                         folder.Name = "VisionXGeneratorHelper"
                         folder.Parent = ui.Grid
                         M.helpers[input] = folder
@@ -6896,7 +6892,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
             M.auto, M.timer = false, nil
             disc("auto")
             -- espera o Start Delay depois que o puzzle abre
-            M.conns.auto = VXC(RunService.Heartbeat, function()
+            M.conns.auto = RunService.Heartbeat:Connect(function()
                 local ok2, e = pcall(function()
                     if not getPuzzle() then
                         M.auto, M.timer = false, nil
@@ -6963,7 +6959,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
             end
             M.enterHold, M.enterNext = nil, 0
             disc("enter")
-            M.conns.enter = VXC(RunService.Heartbeat, function()
+            M.conns.enter = RunService.Heartbeat:Connect(function()
                 local ok, e = pcall(function()
                     local now = os.clock()
                     local h = M.enterHold
@@ -7015,7 +7011,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
         start = function()
             M.exitNext, M.exitStop = 0, nil
             disc("exit")
-            M.conns.exit = VXC(RunService.Heartbeat, function()
+            M.conns.exit = RunService.Heartbeat:Connect(function()
                 local ok, e = pcall(function()
                     local now = os.clock()
                     if M.exitStop and now >= M.exitStop.untilT then stopMove() end
@@ -7084,7 +7080,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
         start = function()
             M.bgNext = 0
             disc("bg")
-            M.conns.bg = VXC(RunService.Heartbeat, function()
+            M.conns.bg = RunService.Heartbeat:Connect(function()
                 local now = os.clock()
                 if now < M.bgNext then return end
                 M.bgNext = now + 0.4
@@ -7332,13 +7328,13 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
     local function makeBox(k)
         local old = k:FindFirstChild("VisionXSV_AttackHitbox")
         if old then old:Destroy() end
-        local p = VXI("Part")
+        local p = Instance.new("Part")
         p.Name = "VisionXSV_AttackHitbox"
         p.CanCollide, p.Massless, p.Anchored = false, true, true
         p.Material = Enum.Material.ForceField
         p.CastShadow, p.Transparency = false, 1
         p.Size = baseSize(k)
-        local h = VXI("Highlight")
+        local h = Instance.new("Highlight")
         h.Name = "HitboxHighlight"
         h.FillTransparency, h.OutlineTransparency = 1, 0
         h.OutlineColor = colorOf(cfg("blk_color"))
@@ -7496,8 +7492,8 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
 
     local function wireSound(snd)
         if not snd:IsA("Sound") then return end
-        AB.soundConns[#AB.soundConns + 1] = VXC(snd.Played, function() onSound(snd) end)
-        AB.soundConns[#AB.soundConns + 1] = VXC(snd:GetPropertyChangedSignal("IsPlaying"), function()
+        AB.soundConns[#AB.soundConns + 1] = snd.Played:Connect(function() onSound(snd) end)
+        AB.soundConns[#AB.soundConns + 1] = snd:GetPropertyChangedSignal("IsPlaying"):Connect(function()
             if snd.IsPlaying then onSound(snd) end
         end)
     end
@@ -7508,7 +7504,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
         end
         for _, d in ipairs(k:GetDescendants()) do pcall(wireSound, d) end
         pcall(function()
-            AB.conns[#AB.conns + 1] = VXC(k.DescendantAdded, function(d) pcall(wireSound, d) end)
+            AB.conns[#AB.conns + 1] = k.DescendantAdded:Connect(function(d) pcall(wireSound, d) end)
         end)
     end
 
@@ -7529,7 +7525,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
 
         if cfg("blk_vis_radius") then
             if not AB.radiusPart then
-                local p = VXI("Part")
+                local p = Instance.new("Part")
                 p.Name = "VisionXSV_BlockRadius"
                 p.Shape, p.Material = Enum.PartType.Cylinder, Enum.Material.Neon
                 p.Color, p.Transparency = Color3.new(1, 0, 0), 0.8
@@ -7693,7 +7689,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
 
     -- botao flutuante simples
     local function makeFloatButton(guiName, text, pos, color, fn)
-        local gui = VXI("ScreenGui")
+        local gui = Instance.new("ScreenGui")
         gui.Name = guiName
         gui.ResetOnSpawn = false
         local btn = Instance.new("TextButton")
@@ -7709,7 +7705,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
         btn.Active = true
         btn.Draggable = true
         btn.Parent = gui
-        pcall(function() VXC(btn.MouseButton1Click, fn) end)
+        pcall(function() btn.MouseButton1Click:Connect(fn) end)
         local ok = pcall(function() gui.Parent = game:GetService("CoreGui") end)
         if not ok or not gui.Parent then
             local pg = lp:FindFirstChildOfClass("PlayerGui") or lp:FindFirstChild("PlayerGui")
@@ -7739,7 +7735,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
         local gen = DR.gen
         local ws0, jp0, ps0, ar0 = hum.WalkSpeed, hum.JumpPower, hum.PlatformStand, hum.AutoRotate
         hum.WalkSpeed, hum.JumpPower, hum.PlatformStand, hum.AutoRotate = 0, 0, false, false
-        local bv = VXI("BodyVelocity")
+        local bv = Instance.new("BodyVelocity")
         bv.MaxForce = Vector3.new(1e5, 0, 1e5)
         bv.Velocity = Vector3.zero
         bv.Parent = hrp
@@ -7752,7 +7748,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
             end
             if DR.gen == gen then DR.active = false end
         end
-        c = VXC(RunService.Heartbeat, function()
+        c = RunService.Heartbeat:Connect(function()
             if DR.gen ~= gen or not DR.active or not on("BlkDrag") or not (ch.Parent and k.Parent) then
                 finish()
                 return
@@ -7783,7 +7779,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
         local an = hum and hum:FindFirstChildOfClass("Animator")
         DR.animator = an
         if not an then return end
-        DR.animConn = VXC(an.AnimationPlayed, function(track)
+        DR.animConn = an.AnimationPlayed:Connect(function(track)
             if not on("BlkDrag") or DR.active then return end
             local id = track.Animation and numId(track.Animation.AnimationId)
             if id and data.block[id] then
@@ -7830,7 +7826,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
         local hrp = root(ch)
         local att = hrp and (hrp:FindFirstChild("RootAttachment") or hrp:FindFirstChildWhichIsA("Attachment"))
         if not hrp or not att then return end
-        local lv = VXI("LinearVelocity")
+        local lv = Instance.new("LinearVelocity")
         lv.Name = "VisionXSV_SuperPunch"
         lv.Attachment0 = att
         lv.RelativeTo = Enum.ActuatorRelativeTo.World
@@ -7841,7 +7837,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
         lv.Parent = hrp
         local untilT = os.clock() + 0.22
         local l = { lv = lv }
-        l.conn = VXC(RunService.Heartbeat, function()
+        l.conn = RunService.Heartbeat:Connect(function()
             if not on("BlkSuperPunch") or os.clock() >= untilT or not lv.Parent then
                 if SP.lunge == l then stopLunge() end
                 return
@@ -7858,7 +7854,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
         local hum = ch:FindFirstChildOfClass("Humanoid")
         local an = hum and hum:FindFirstChildOfClass("Animator")
         if not an then return end
-        SP.animConn = VXC(an.AnimationPlayed, function(track)
+        SP.animConn = an.AnimationPlayed:Connect(function(track)
             if not on("BlkSuperPunch") then return end
             local id = track.Animation and numId(track.Animation.AnimationId)
             if not id or not data.punch[id] then return end
@@ -7881,8 +7877,8 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
                 if m and m.Parent and m.Parent.Name == "Killers" then VZ.hot[m] = os.clock() + 0.55 end
             end
         end
-        VZ.sndConns[#VZ.sndConns + 1] = VXC(snd.Played, fire)
-        VZ.sndConns[#VZ.sndConns + 1] = VXC(snd:GetPropertyChangedSignal("IsPlaying"), fire)
+        VZ.sndConns[#VZ.sndConns + 1] = snd.Played:Connect(fire)
+        VZ.sndConns[#VZ.sndConns + 1] = snd:GetPropertyChangedSignal("IsPlaying"):Connect(fire)
     end
 
     local function vzStop()
@@ -7917,7 +7913,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
             AB.overlap = OverlapParams.new()
             AB.overlap.FilterType = Enum.RaycastFilterType.Include
             AB.lastT, AB.lastExcl, AB.lastChar = nil, 0, nil
-            AB.hb = VXC(RunService.Heartbeat, function()
+            AB.hb = RunService.Heartbeat:Connect(function()
                 local ok, e = pcall(abHeartbeat)
                 if not ok then SV.err("Block / Parry", e) end
             end)
@@ -7925,8 +7921,8 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
             if kf then
                 for _, k in ipairs(kf:GetChildren()) do setupKiller(k) end
                 pcall(function()
-                    AB.conns[#AB.conns + 1] = VXC(kf.ChildAdded, setupKiller)
-                    AB.conns[#AB.conns + 1] = VXC(kf.ChildRemoved, function(k)
+                    AB.conns[#AB.conns + 1] = kf.ChildAdded:Connect(setupKiller)
+                    AB.conns[#AB.conns + 1] = kf.ChildRemoved:Connect(function(k)
                         AB.pend[k], AB.ks[k] = nil, nil
                         dropBox(k)
                     end)
@@ -7961,11 +7957,11 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
         start = function()
             loadData()
             hookDragAnimator()
-            DR.charConn = VXC(lp.CharacterAdded, function()
+            DR.charConn = lp.CharacterAdded:Connect(function()
                 task.wait(0.5)
                 if on("BlkDrag") then hookDragAnimator() end
             end)
-            DR.conn = VXC(RunService.Heartbeat, function()
+            DR.conn = RunService.Heartbeat:Connect(function()
                 if on("BlkDrag") and (not DR.animator or not DR.animator:IsDescendantOf(WS)) then
                     hookDragAnimator()
                 end
@@ -7985,7 +7981,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
         start = function()
             if PA.conn then return true end
             PA.last, PA.pendingAt = 0, nil
-            PA.conn = VXC(RunService.Heartbeat, function()
+            PA.conn = RunService.Heartbeat:Connect(function()
                 local now = os.clock()
                 if PA.pendingAt then
                     if now >= PA.pendingAt then
@@ -8015,7 +8011,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
         start = function()
             loadData()
             hookPunchAnimator(lp.Character)
-            SP.charConn = VXC(lp.CharacterAdded, function(ch)
+            SP.charConn = lp.CharacterAdded:Connect(function(ch)
                 task.wait(0.5)
                 if on("BlkSuperPunch") then hookPunchAnimator(ch) end
             end)
@@ -8036,16 +8032,16 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
             if kf then
                 for _, d in ipairs(kf:GetDescendants()) do pcall(vzSound, d) end
                 pcall(function()
-                    VZ.conns[#VZ.conns + 1] = VXC(kf.DescendantAdded, function(d) pcall(vzSound, d) end)
+                    VZ.conns[#VZ.conns + 1] = kf.DescendantAdded:Connect(function(d) pcall(vzSound, d) end)
                 end)
                 pcall(function()
-                    VZ.conns[#VZ.conns + 1] = VXC(kf.ChildRemoved, function(k)
+                    VZ.conns[#VZ.conns + 1] = kf.ChildRemoved:Connect(function(k)
                         if VZ.boxes[k] then pcall(function() VZ.boxes[k]:Destroy() end); VZ.boxes[k] = nil end
                         VZ.hot[k] = nil
                     end)
                 end)
             end
-            VZ.hb = VXC(RunService.Heartbeat, function()
+            VZ.hb = RunService.Heartbeat:Connect(function()
                 local folder = killersFolder()
                 if not folder then return end
                 for _, k in ipairs(folder:GetChildren()) do
@@ -8054,11 +8050,11 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
                         local b = VZ.boxes[k]
                         if b and not b.Parent then VZ.boxes[k] = nil; b = nil end
                         if not b then
-                            b = VXI("Part")
+                            b = Instance.new("Part")
                             b.Name = "VisionXSV_VisHitbox"
                             b.CanCollide, b.Massless, b.Anchored = false, true, true
                             b.Material, b.CastShadow, b.Transparency = Enum.Material.ForceField, false, 0.6
-                            local h = VXI("Highlight")
+                            local h = Instance.new("Highlight")
                             h.Name = "VisHighlight"
                             h.FillTransparency, h.OutlineTransparency = 1, 0
                             h.Parent = b
@@ -8088,7 +8084,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
     F.BlkPing = {
         start = function()
             if PG.gui then return true end
-            local gui = VXI("ScreenGui")
+            local gui = Instance.new("ScreenGui")
             gui.Name, gui.ResetOnSpawn = "VisionXSV_Ping", false
             local fr = Instance.new("Frame")
             fr.Size = UDim2.new(0, 100, 0, 38)
@@ -8169,18 +8165,18 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
                 if SV.save then SV.save() end
             end
             PG.conns = {
-                VXC(fr.InputBegan, function(i)
+                fr.InputBegan:Connect(function(i)
                     if not cfg("blk_ping_move") or not isPress(i) then return end
                     dragging, dragInput, startPos, startUi = true, i, i.Position, fr.Position
                 end),
-                VXC(UserInputService.InputChanged, function(i)
+                UserInputService.InputChanged:Connect(function(i)
                     if not dragging then return end
                     local mouse = i.UserInputType == Enum.UserInputType.MouseMovement
                     if not mouse and i ~= dragInput then return end
                     local d = i.Position - startPos
                     fr.Position = UDim2.new(startUi.X.Scale, startUi.X.Offset + d.X, startUi.Y.Scale, startUi.Y.Offset + d.Y)
                 end),
-                VXC(UserInputService.InputEnded, function(i)
+                UserInputService.InputEnded:Connect(function(i)
                     if not dragging or not isPress(i) then return end
                     if i.UserInputType == Enum.UserInputType.Touch and i ~= dragInput then return end
                     dragging = false
@@ -8188,7 +8184,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
                 end),
             }
             local last = 0
-            PG.conn = VXC(RunService.Heartbeat, function()
+            PG.conn = RunService.Heartbeat:Connect(function()
                 -- aplica tamanho e modo mover na hora
                 local moving = cfg("blk_ping_move") == true
                 scl.Scale = math.clamp((tonumber(cfg("blk_ping_scale")) or 100) / 100, 0.5, 2)
@@ -8525,7 +8521,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
         disc(inv.conns.attr)
         local okc, ec = true, nil
         if ch.GetAttributeChangedSignal then okc, ec = pcall(function()
-            inv.conns.attr = VXC(ch:GetAttributeChangedSignal("Undetectable"), function()
+            inv.conns.attr = ch:GetAttributeChangedSignal("Undetectable"):Connect(function()
                 if not on("ChAAutoInvis") then return end
                 if ch.Parent and ch.Parent.Name == "Killers" then return end
                 pcall(setInvis, ch:GetAttribute("Undetectable") == true)
@@ -8571,7 +8567,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
         local t0 = os.clock()
         local lastCF
         disc(c00.hb)
-        c00.hb = VXC(RunService.Heartbeat, function()
+        c00.hb = RunService.Heartbeat:Connect(function()
             local function finish()
                 disc(c00.hb)
                 c00.hb = nil
@@ -8616,7 +8612,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
     local refreshC00
     local function ensureC00Conns()
         if not c00.conns.char then
-            c00.conns.char = VXC(lp.CharacterAdded, function()
+            c00.conns.char = lp.CharacterAdded:Connect(function()
                 task.delay(1, function()
                     if on("ChATrollC00l") or on("ChACancelC00l") then refreshC00() end
                 end)
@@ -8628,7 +8624,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
         if cont and cont ~= c00.cont then
             disc(c00.conns.cont)
             c00.cont = cont
-            c00.conns.cont = VXC(cont.ChildAdded, function(ch)
+            c00.conns.cont = cont.ChildAdded:Connect(function(ch)
                 if ch.Name == "c00lgui" then
                     task.delay(0, function()
                         if on("ChATrollC00l") or on("ChACancelC00l") then refreshC00() end
@@ -8657,7 +8653,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
             local db = cl:FindFirstChild("DropButton")
             if db then db:Destroy() end
             cl.Parent = cont
-            VXC(cl.MouseButton1Click, function()
+            cl.MouseButton1Click:Connect(function()
                 local net = getNet()
                 if net and type(net.FireServerConnection) == "function" then
                     net:FireServerConnection("UseActorAbility", "REMOTE_EVENT", "c00lgui")
@@ -8671,7 +8667,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
                 local cl = drop:Clone()
                 cl.Name = "VisionXC00lCancel"
                 cl.Parent = btn
-                VXC(cl.MouseButton1Click, function()
+                cl.MouseButton1Click:Connect(function()
                     if lp.Character and lp.Character:FindFirstChild("c00lgui") then preventTeleport(true) end
                 end)
             end
@@ -8814,8 +8810,8 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
                     if not f then return false, "pasta Survivors nao achada" end
                     if not getRemote() then return false, "remoto do jogo nao achado" end
                     lmsStop()
-                    lmsConns.added = VXC(f.ChildAdded, lmsCheck)
-                    lmsConns.removed = VXC(f.ChildRemoved, lmsCheck)
+                    lmsConns.added = f.ChildAdded:Connect(lmsCheck)
+                    lmsConns.removed = f.ChildRemoved:Connect(lmsCheck)
                     lmsCheck()
                 end,
                 stop = lmsStop,
@@ -8824,7 +8820,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
                 start = function()
                     disc(inv.conns.char)
                     if lp.Character then invHandle(lp.Character) end
-                    inv.conns.char = VXC(lp.CharacterAdded, invHandle)
+                    inv.conns.char = lp.CharacterAdded:Connect(invHandle)
                 end,
                 stop = function()
                     for k, c in pairs(inv.conns) do disc(c) inv.conns[k] = nil end
@@ -9042,7 +9038,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
         loops[name] = id
         local acc, busy = wait, false   -- executa ja no primeiro frame
         disc(conns["L_" .. name])
-        conns["L_" .. name] = VXC(RunService.Heartbeat, function(dt)
+        conns["L_" .. name] = RunService.Heartbeat:Connect(function(dt)
             if loops[name] ~= id or not on(name) then return end
             acc = acc + (dt or 0)
             if busy or acc < wait then return end
@@ -9060,7 +9056,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
     end
     local function startConn(name, fn)
         disc(conns[name])
-        conns[name] = VXC(RunService.Heartbeat, function(dt)
+        conns[name] = RunService.Heartbeat:Connect(function(dt)
             local ok, e = pcall(fn, dt)
             if not ok then SV.err("PersonagensB", e) end
         end)
@@ -9481,7 +9477,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
         end)
         local t0 = os.clock()
         disc(bs.atk)
-        bs.atk = VXC(RunService.Heartbeat, function()
+        bs.atk = RunService.Heartbeat:Connect(function()
             if os.clock() - t0 >= 0.7 or not me.Parent or not tgt.Parent or not on("ChBAutoBackstab") then
                 endAttack(ch)
                 return
@@ -9601,7 +9597,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
         if not rt then return end
         local t0 = tick()
         local c
-        c = VXC(RunService.RenderStepped, function()
+        c = RunService.RenderStepped:Connect(function()
             if not rt.Parent then disc(c) return end
             local el = tick() - t0
             if el <= dur then
@@ -9644,7 +9640,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
         shoot.anim = nil
         local h = lp.Character and lp.Character:FindFirstChild("Humanoid")
         if not h then return end
-        shoot.anim = VXC(h.AnimationPlayed, function(tr)
+        shoot.anim = h.AnimationPlayed:Connect(function(tr)
             if on("ChBShoot360") and tr.Animation and table.find(shoot.ids, tr.Animation.AnimationId) then
                 spinRoot(0.5)
             end
@@ -9656,7 +9652,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
             if #shoot.ids == 0 then return false, "animacao de Chance nao encontrada" end
             shootConnect()
             disc(shoot.added)
-            shoot.added = VXC(lp.CharacterAdded, function()
+            shoot.added = lp.CharacterAdded:Connect(function()
                 task.wait(1)
                 if on("ChBShoot360") then shootConnect() end
             end)
@@ -9887,7 +9883,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
     -- conecta a um sinal se existir (senao devolve conexao vazia)
     local function hook(obj, ev, fn)
         local sg = obj and obj[ev]
-        if sg and type(sg.Connect) == "function" then return VXC(sg, fn) end
+        if sg and type(sg.Connect) == "function" then return sg:Connect(fn) end
         return { Disconnect = function() end }
     end
 
@@ -10031,7 +10027,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
                 ctrl = require(lp:WaitForChild("PlayerScripts", 5):WaitForChild("PlayerModule", 5)):GetControls()
             end)
             local p = pool("up")
-            p[#p + 1] = VXC(RunService.RenderStepped, function()
+            p[#p + 1] = RunService.RenderStepped:Connect(function()
                 if ctrl and ctrl.moveFunction ~= lp.Move then ctrl.moveFunction = lp.Move end
             end)
         end,
@@ -10048,7 +10044,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
                 if pl == lp then return end
                 local function watchChar(ch)
                     local p = pool("invis")
-                    p[#p + 1] = VXC(ch:GetAttributeChangedSignal("InvisibilityTransparency"), function()
+                    p[#p + 1] = ch:GetAttributeChangedSignal("InvisibilityTransparency"):Connect(function()
                         reveal(ch)
                     end)
                     reveal(ch)
@@ -10072,7 +10068,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
             local ch0 = char()
             fallOrig = ch0 and ch0:GetAttribute("NoFallSlow")
             local p = pool("fall")
-            p[#p + 1] = VXC(RunService.Heartbeat, function(dt)
+            p[#p + 1] = RunService.Heartbeat:Connect(function(dt)
                 acc = acc + dt
                 if acc < 1 then return end
                 acc = 0
@@ -10106,7 +10102,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
         start = function()
             local acc = 1
             local p = pool("dirmove")
-            p[#p + 1] = VXC(RunService.Heartbeat, function(dt)
+            p[#p + 1] = RunService.Heartbeat:Connect(function(dt)
                 acc = acc + dt
                 if acc < 0.2 then return end
                 acc = 0
@@ -10134,7 +10130,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
             end
             local acc = 0
             local p = pool("noslow")
-            p[#p + 1] = VXC(RunService.Heartbeat, function(dt)
+            p[#p + 1] = RunService.Heartbeat:Connect(function(dt)
                 acc = acc + dt
                 if acc < 0.2 then return end
                 acc = 0
@@ -10524,8 +10520,8 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
         st.scanAt = os.clock() + 10
         if not m then st.scanTok = st.scanTok + 1 st.scanBusy = false return end
         scanAsync(m, true)
-        st.mapConns[#st.mapConns + 1] = VXC(m.DescendantAdded, function(x) pcall(track, x) end)
-        st.mapConns[#st.mapConns + 1] = VXC(m.DescendantRemoving, function(x) st.items[x] = nil end)
+        st.mapConns[#st.mapConns + 1] = m.DescendantAdded:Connect(function(x) pcall(track, x) end)
+        st.mapConns[#st.mapConns + 1] = m.DescendantRemoving:Connect(function(x) st.items[x] = nil end)
     end
 
     -- posicao real do prompt (de onde o Roblox mede a distancia)
@@ -10599,7 +10595,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
             running = true
             discAll(st.conns)
             bindMap(ingame())
-            st.conns[#st.conns + 1] = VXC(RunService.Heartbeat, function(dt)
+            st.conns[#st.conns + 1] = RunService.Heartbeat:Connect(function(dt)
                 if running then pcall(tick, dt) end
             end)
         elseif not want and running then
@@ -10709,7 +10705,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
             st.flingMap, st.flingScan = m, now + 5
             local set = {}
             st.flingSet = set
-            st.flingAdd = VXC(m.DescendantAdded, function(x)
+            st.flingAdd = m.DescendantAdded:Connect(function(x)
                 if x.Name == "ItemRoot" then set[x] = true end
             end)
             for _, x in ipairs(m:GetDescendants()) do
@@ -10751,7 +10747,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
                     local ig = ingame()
                     if not ig then return false, "mapa nao encontrado" end
                     for _, x in ipairs(ig:GetDescendants()) do pcall(extend, x) end
-                    r.conns[#r.conns + 1] = VXC(ig.DescendantAdded, function(x)
+                    r.conns[#r.conns + 1] = ig.DescendantAdded:Connect(function(x)
                         task.defer(function()
                             if x.Parent and SV.S.On.ItmReach then pcall(extend, x) end
                         end)
@@ -10769,7 +10765,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
             ItmBreakMatch = {
                 start = function()
                     if st.fling then st.fling:Disconnect() end
-                    st.fling = VXC(RunService.Heartbeat, function()
+                    st.fling = RunService.Heartbeat:Connect(function()
                         local t = os.clock()
                         if t < st.flingNext then return end
                         st.flingNext = t + 0.1
@@ -10983,7 +10979,7 @@ local function addButton(body, label, fn)
     }, row)
     homeCorner(btn, 8)
     homeStroke(btn, HOME_COLORS.Purple, 1, 0.3)
-    VXC(btn.MouseButton1Click, function()
+    btn.MouseButton1Click:Connect(function()
         local ok, e = pcall(fn)
         if not ok then Survivor.err("botao " .. label, e) Survivor.say("Erro: " .. tostring(e):sub(1, 60)) end
         refreshAll()
@@ -11040,7 +11036,7 @@ for _, tab in ipairs(tabList) do
         columns[c] = col
     end
     subpages[tab.name] = cols
-    VXC(btn.MouseButton1Click, function() showTab(tab.name) end)
+    btn.MouseButton1Click:Connect(function() showTab(tab.name) end)
 
     for _, card in ipairs(tab.cards) do
         local feats = {}
@@ -11070,13 +11066,13 @@ Survivor.onMsg = function(msg)
     msgLabel.TextColor3 = HOME_COLORS.PurpleBright
 end
 
-VXC(offBtn.MouseButton1Click, function()
+offBtn.MouseButton1Click:Connect(function()
     Survivor.disableAll()
     msgLabel.Text = "Tudo desligado."
     msgLabel.TextColor3 = HOME_MUTED
 end)
 
-VXC(diagBtn.MouseButton1Click, function()
+diagBtn.MouseButton1Click:Connect(function()
     diagBox.Visible = not diagBox.Visible
     if diagBox.Visible then
         local ok, text = pcall(Survivor.diagnose)
@@ -11464,8 +11460,8 @@ Killer.__mods[#Killer.__mods + 1] = function(SV)
     local function wire(inst)
         if not dAlive or dWired[inst] or not inst:IsA("Sound") then return end
         dWired[inst] = true
-        dConns[#dConns + 1] = VXC(inst.Played, function() pcall(onSound, inst) end)
-        dConns[#dConns + 1] = VXC(inst:GetPropertyChangedSignal("IsPlaying"), function()
+        dConns[#dConns + 1] = inst.Played:Connect(function() pcall(onSound, inst) end)
+        dConns[#dConns + 1] = inst:GetPropertyChangedSignal("IsPlaying"):Connect(function()
             if inst.IsPlaying then pcall(onSound, inst) end
         end)
     end
@@ -11478,11 +11474,11 @@ Killer.__mods[#Killer.__mods + 1] = function(SV)
                     if type(buffer) ~= "table" or not buffer.fromstring then return false, "executor sem buffer" end
                     if not getRemote() then return false, "RemoteEvent nao encontrado" end
                     lastAtk, lockTarget, lockUntil = 0, nil, 0
-                    m1Conn = VXC(RunService.Heartbeat, function()
+                    m1Conn = RunService.Heartbeat:Connect(function()
                         local ok, e = pcall(m1Step)
                         if not ok then SV.err("Ataque", e) end
                     end)
-                    aimConn = VXC(RunService.RenderStepped, function()
+                    aimConn = RunService.RenderStepped:Connect(function()
                         local ok, e = pcall(aimStep)
                         if not ok then SV.err("Ataque", e) end
                     end)
@@ -11501,7 +11497,7 @@ Killer.__mods[#Killer.__mods + 1] = function(SV)
                     dAlive = true
                     lastDodge = 0
                     loadData()
-                    dConns[#dConns + 1] = VXC(WS.DescendantAdded, function(d)
+                    dConns[#dConns + 1] = WS.DescendantAdded:Connect(function(d)
                         task.defer(function() pcall(wire, d) end)
                     end)
                     task.spawn(function()
@@ -11591,7 +11587,7 @@ Killer.__mods[#Killer.__mods + 1] = function(SV)
     local function getPart(name, cyl)
         local p = BS.parts[name]
         if p and p.Parent then return p end
-        p = VXI("Part")
+        p = Instance.new("Part")
         p.Anchored = true
         p.CanCollide = false
         p.CanTouch = false
@@ -11749,7 +11745,7 @@ Killer.__mods[#Killer.__mods + 1] = function(SV)
         if not (hrp and hum and tr) then return end
         hum.AutoRotate = false
         local tp = tr.Position
-        local g = VXI("BodyGyro")
+        local g = Instance.new("BodyGyro")
         g.MaxTorque = Vector3.new(0, math.huge, 0)
         g.D = 500
         g.P = 50000
@@ -11760,7 +11756,7 @@ Killer.__mods[#Killer.__mods + 1] = function(SV)
         -- alem do BodyGyro, forca a rotacao direto por 0.3s (alguns killers ignoram o gyro)
         local untilT = os.clock() + 0.3
         local turnConn
-        turnConn = VXC(RunService.Heartbeat, function()
+        turnConn = RunService.Heartbeat:Connect(function()
             if os.clock() > untilT or not hrp.Parent or not tr.Parent then
                 turnConn:Disconnect()
                 return
@@ -11781,12 +11777,12 @@ Killer.__mods[#Killer.__mods + 1] = function(SV)
 
     local function watchSound(snd)
         if not snd:IsA("Sound") or BS.sounds[snd] then return end
-        local c1 = VXC(snd.Played, function() onStabSound(snd) end)
-        local c2 = VXC(snd:GetPropertyChangedSignal("IsPlaying"), function()
+        local c1 = snd.Played:Connect(function() onStabSound(snd) end)
+        local c2 = snd:GetPropertyChangedSignal("IsPlaying"):Connect(function()
             if snd.IsPlaying then onStabSound(snd) end
         end)
         local c3
-        c3 = VXC(snd.Destroying, function()
+        c3 = snd.Destroying:Connect(function()
             c1:Disconnect() c2:Disconnect() c3:Disconnect()
             BS.sounds[snd] = nil
         end)
@@ -11797,7 +11793,7 @@ Killer.__mods[#Killer.__mods + 1] = function(SV)
     local function ensureLoop()
         local need = on("AntiBackstab") or on("BackstabCone")
         if need and not BS.hb then
-            BS.hb = VXC(RunService.Heartbeat, function()
+            BS.hb = RunService.Heartbeat:Connect(function()
                 local ok, e = pcall(step)
                 if not ok then SV.err("Defesa", e) end
             end)
@@ -11843,7 +11839,7 @@ Killer.__mods[#Killer.__mods + 1] = function(SV)
             AntiBackstab = {
                 start = function()
                     soundStop()
-                    BS.conns[#BS.conns + 1] = VXC(WS.DescendantAdded, function(d)
+                    BS.conns[#BS.conns + 1] = WS.DescendantAdded:Connect(function(d)
                         if d:IsA("Sound") then watchSound(d) end
                     end)
                     local token = BS.conns -- soundStop troca a tabela: a varredura antiga para
@@ -11859,7 +11855,7 @@ Killer.__mods[#Killer.__mods + 1] = function(SV)
                         for _, d in ipairs(SS:GetDescendants()) do
                             if d:IsA("Sound") then watchSound(d) end
                         end
-                        BS.conns[#BS.conns + 1] = VXC(SS.DescendantAdded, function(d)
+                        BS.conns[#BS.conns + 1] = SS.DescendantAdded:Connect(function(d)
                             if d:IsA("Sound") then watchSound(d) end
                         end)
                     end
@@ -11880,7 +11876,7 @@ Killer.__mods[#Killer.__mods + 1] = function(SV)
             KillerSpeed = {
                 start = function()
                     spdStop()
-                    SPD.conn = VXC(RunService.Stepped, function()
+                    SPD.conn = RunService.Stepped:Connect(function()
                         if not on("KillerSpeed") then return end
                         local ch = lp.Character
                         if not ch or string.lower(ch.Name) ~= "c00lkidd" then return end
@@ -12062,7 +12058,7 @@ Killer.__mods[#Killer.__mods + 1] = function(SV)
                 local part = PL.part(o)
                 if part then
                     if not ad then
-                        ad = VXI("CylinderHandleAdornment")
+                        ad = Instance.new("CylinderHandleAdornment")
                         ad.Name = PL.tag
                         ad.Color3 = Color3.fromRGB(255, 30, 30)
                         ad.Transparency = 0.75
@@ -12626,7 +12622,7 @@ Killer.__mods[#Killer.__mods + 1] = function(SV)
         local need = on("NoliRush") or on("NoliAutoTarget")
         if need and not N.bound then
             local ok = pcall(function()
-                VXBind(RunService, NOLI_BIND, Enum.RenderPriority.Camera.Value + 2, function(dt)
+                RunService:BindToRenderStep(NOLI_BIND, Enum.RenderPriority.Camera.Value + 2, function(dt)
                     local okr, e = pcall(noliRender, dt)
                     if not okr then SV.err("Noli", e) end
                 end)
@@ -12701,7 +12697,7 @@ Killer.__mods[#Killer.__mods + 1] = function(SV)
                         qteRelease()
                         return false, "sem VirtualInputManager"
                     end
-                    qteConn = VXC(RunService.Heartbeat, function()
+                    qteConn = RunService.Heartbeat:Connect(function()
                         local okm, e = pcall(manualStep)
                         if not okm then SV.err("JasAutoTrap", e) end
                     end)
@@ -12737,7 +12733,7 @@ Killer.__mods[#Killer.__mods + 1] = function(SV)
             AzurePlants = {
                 start = function()
                     PL.next = 0
-                    PL.conn = VXC(RunService.Heartbeat, function()
+                    PL.conn = RunService.Heartbeat:Connect(function()
                         local okp, e = pcall(PL.step)
                         if not okp then SV.err("AzurePlants", e) end
                     end)
@@ -12759,7 +12755,7 @@ Killer.__mods[#Killer.__mods + 1] = function(SV)
                         if not tmp or gen ~= hookGen or not on("NosAutoHook") then return end
                         local q = tmp:FindFirstChild("QTE")
                         if q and q:IsA("Frame") then nosFireLoop(q, gen) end
-                        hookConn = VXC(tmp.ChildAdded, function(c)
+                        hookConn = tmp.ChildAdded:Connect(function(c)
                             if c.Name == "QTE" then
                                 task.wait(1)
                                 if gen == hookGen and on("NosAutoHook") then nosFireLoop(c, gen) end
@@ -12811,7 +12807,7 @@ Killer.__mods[#Killer.__mods + 1] = function(SV)
                     local m = SV.M1V
                     if m.conn then m.conn:Disconnect() m.conn = nil end
                     if m.part then m.part:Destroy() m.part = nil end
-                    local p = VXI("Part")
+                    local p = Instance.new("Part")
                     p.Name = "VisionXM1Hitbox"
                     p.Anchored = true
                     p.CanCollide = false
@@ -12826,7 +12822,7 @@ Killer.__mods[#Killer.__mods + 1] = function(SV)
                     local SIZES = { c00lkidd = Vector3.new(5, 7, 5.5) }
                     local ZOFF = { Noli = -1.7, Slasher = -2.1, c00lkidd = -0.3, ["1x1x1x1"] = -2,
                         JohnDoe = -2.5, Sixer = 0, Nosferatu = -2 }
-                    m.conn = VXC(game:GetService("RunService").RenderStepped, function()
+                    m.conn = game:GetService("RunService").RenderStepped:Connect(function()
                         local ch = lp.Character
                         local hum = ch and ch:FindFirstChildOfClass("Humanoid")
                         local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
@@ -12893,7 +12889,7 @@ Killer.__mods[#Killer.__mods + 1] = function(SV)
                     if not okp or type(proj) ~= "table" then return false, "ProjectileReplication nao encontrado" end
                     if not getRemote() then return false, "remote de habilidades nao encontrado" end
                     novaSeen = {}
-                    novaConn = VXC(RunService.Heartbeat, function()
+                    novaConn = RunService.Heartbeat:Connect(function()
                         local list = proj.Projectiles
                         if type(list) ~= "table" then return end
                         for id in pairs(novaSeen) do
@@ -12978,7 +12974,7 @@ Killer.__mods[#Killer.__mods + 1] = function(SV)
             },
             CoolControl = {
                 start = function()
-                    controlConn = VXC(RunService.Stepped, function()
+                    controlConn = RunService.Stepped:Connect(function()
                         local ch = lp.Character
                         local r = ch and ch:FindFirstChild("HumanoidRootPart")
                         if not r then return end
@@ -12999,7 +12995,7 @@ Killer.__mods[#Killer.__mods + 1] = function(SV)
             CoolSpeed = {
                 start = function()
                     speedLatch = false
-                    speedConn = VXC(RunService.Stepped, function()
+                    speedConn = RunService.Stepped:Connect(function()
                         local ch = lp.Character
                         if not ch or ch.Name ~= "c00lkidd" then return end
                         local r = ch:FindFirstChild("HumanoidRootPart")
@@ -13296,7 +13292,7 @@ local function addButton(body, label, fn)
     }, row)
     homeCorner(btn, 8)
     homeStroke(btn, HOME_COLORS.Purple, 1, 0.3)
-    VXC(btn.MouseButton1Click, function()
+    btn.MouseButton1Click:Connect(function()
         local ok, e = pcall(fn)
         if not ok then Killer.err("botao " .. label, e) Killer.say("Erro: " .. tostring(e):sub(1, 60)) end
         refreshAll()
@@ -13353,7 +13349,7 @@ for _, tab in ipairs(tabList) do
         columns[c] = col
     end
     subpages[tab.name] = cols
-    VXC(btn.MouseButton1Click, function() showTab(tab.name) end)
+    btn.MouseButton1Click:Connect(function() showTab(tab.name) end)
 
     for _, card in ipairs(tab.cards) do
         local feats = {}
@@ -13383,13 +13379,13 @@ Killer.onMsg = function(msg)
     msgLabel.TextColor3 = HOME_COLORS.PurpleBright
 end
 
-VXC(offBtn.MouseButton1Click, function()
+offBtn.MouseButton1Click:Connect(function()
     Killer.disableAll()
     msgLabel.Text = "Tudo desligado."
     msgLabel.TextColor3 = HOME_MUTED
 end)
 
-VXC(diagBtn.MouseButton1Click, function()
+diagBtn.MouseButton1Click:Connect(function()
     diagBox.Visible = not diagBox.Visible
     if diagBox.Visible then
         local ok, text = pcall(Killer.diagnose)
@@ -13841,7 +13837,7 @@ Misc.__mods[#Misc.__mods + 1] = function(SV)
     local function chBind()
         if CH.sigConn then CH.sigConn:Disconnect() CH.sigConn = nil end
         if CH.cfg then
-            CH.sigConn = VXC(CH.cfg:GetPropertyChangedSignal("Enabled"), function()
+            CH.sigConn = CH.cfg:GetPropertyChangedSignal("Enabled"):Connect(function()
                 if on("TurnOnChat") then chEnforce() end
             end)
         end
@@ -13886,7 +13882,7 @@ Misc.__mods[#Misc.__mods + 1] = function(SV)
                 start = function()
                     afkStop()
                     AFK.lastPos, AFK.lastMove, AFK.nextCheck = nil, os.clock(), 0
-                    AFK.conn = VXC(RunService.Heartbeat, function()
+                    AFK.conn = RunService.Heartbeat:Connect(function()
                         if not on("AntiAFKKill") then return end
                         local now = os.clock()
                         if now < AFK.nextCheck then return end
@@ -14013,7 +14009,7 @@ Misc.__mods[#Misc.__mods + 1] = function(SV)
                     local m = getPlayerList()
                     if not m then return false, "modulo PlayerList nao encontrado" end
                     PL.nextCheck = 0
-                    PL.conn = VXC(RunService.Heartbeat, function()
+                    PL.conn = RunService.Heartbeat:Connect(function()
                         if not on("AlwaysShowPlayerList") then return end
                         local now = os.clock()
                         if now < PL.nextCheck then return end
@@ -14043,7 +14039,7 @@ Misc.__mods[#Misc.__mods + 1] = function(SV)
                             end)
                         end
                     end
-                    EC.conn = VXC(pg.ChildAdded, function(c)
+                    EC.conn = pg.ChildAdded:Connect(function(c)
                         if c.Name == "EndScreen" then
                             task.delay(0.2, function()
                                 if on("AutoCloseEndScreen") and c.Parent then closeEnd(c) end
@@ -14060,7 +14056,7 @@ Misc.__mods[#Misc.__mods + 1] = function(SV)
                     chStop()
                     chEnforce()
                     chBind()
-                    CH.addConn = VXC(TCS.ChildAdded, function(c)
+                    CH.addConn = TCS.ChildAdded:Connect(function(c)
                         if c:IsA("ChatWindowConfiguration") and on("TurnOnChat") then
                             CH.cfg = c
                             chEnforce()
@@ -14077,7 +14073,7 @@ Misc.__mods[#Misc.__mods + 1] = function(SV)
                     sbStop()
                     if not inMatch() then return false, lobbyNotice() end
                     SB.nextCheck = 0
-                    SB.conn = VXC(RunService.Heartbeat, function()
+                    SB.conn = RunService.Heartbeat:Connect(function()
                         if not on("EnableSidebar") then return end
                         local now = os.clock()
                         if now < SB.nextCheck then return end
@@ -14104,7 +14100,7 @@ Misc.__mods[#Misc.__mods + 1] = function(SV)
                     jpRestore()
                     JP.nextCheck = 0
                     pcall(jpApply)
-                    JP.conn = VXC(RunService.Heartbeat, function()
+                    JP.conn = RunService.Heartbeat:Connect(function()
                         if not on("TurnOnJump") then return end
                         local now = os.clock()
                         if now < JP.nextCheck then return end
@@ -14124,7 +14120,7 @@ Misc.__mods[#Misc.__mods + 1] = function(SV)
                     end
                     unlock()
                     AR.nextCheck = 0
-                    AR.conn = VXC(RunService.Heartbeat, function()
+                    AR.conn = RunService.Heartbeat:Connect(function()
                         if not on("AllowReset") then return end
                         local now = os.clock()
                         if now < AR.nextCheck then return end
@@ -14207,7 +14203,7 @@ Misc.__mods[#Misc.__mods + 1] = function(SV)
     -- Heartbeat com intervalo; erros vao para SV.err
     local function every(period, tag, fn)
         local acc = period
-        return VXC(RunService.Heartbeat, function(dt)
+        return RunService.Heartbeat:Connect(function(dt)
             acc = acc + dt
             if acc < period then return end
             acc = 0
@@ -14288,7 +14284,7 @@ Misc.__mods[#Misc.__mods + 1] = function(SV)
     local function sizeOf() return SIZES[SV.S.pv_sd_size] or SIZES.Mini end
 
     local function buildPanel()
-        local g = VXI("ScreenGui")
+        local g = Instance.new("ScreenGui")
         g.Name = "CursedsakenSpectators"
         g.ResetOnSpawn = false
         g.DisplayOrder = 90
@@ -14331,12 +14327,12 @@ Misc.__mods[#Misc.__mods + 1] = function(SV)
         lay.HorizontalAlignment = Enum.HorizontalAlignment.Left
 
         local dragging, dragInput, startPos, startUi = false, nil, nil, nil
-        SD.pconns[#SD.pconns + 1] = VXC(f.InputBegan, function(i)
+        SD.pconns[#SD.pconns + 1] = f.InputBegan:Connect(function(i)
             if not SV.S.pv_sd_move then return end
             if i.UserInputType ~= Enum.UserInputType.MouseButton1 and i.UserInputType ~= Enum.UserInputType.Touch then return end
             dragging, startPos, startUi = true, i.Position, f.Position
             local ec
-            ec = VXC(i.Changed, function()
+            ec = i.Changed:Connect(function()
                 if i.UserInputState == Enum.UserInputState.End then
                     dragging = false
                     if ec then ec:Disconnect() end
@@ -14354,12 +14350,12 @@ Misc.__mods[#Misc.__mods + 1] = function(SV)
                 end
             end)
         end)
-        SD.pconns[#SD.pconns + 1] = VXC(f.InputChanged, function(i)
+        SD.pconns[#SD.pconns + 1] = f.InputChanged:Connect(function(i)
             if i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch then
                 dragInput = i
             end
         end)
-        SD.pconns[#SD.pconns + 1] = VXC(UserInputService.InputChanged, function(i)
+        SD.pconns[#SD.pconns + 1] = UserInputService.InputChanged:Connect(function(i)
             if not dragging or i ~= dragInput or not startPos or not startUi then return end
             local d = i.Position - startPos
             f.Position = UDim2.new(startUi.X.Scale, startUi.X.Offset + d.X, startUi.Y.Scale, startUi.Y.Offset + d.Y)
@@ -14569,7 +14565,7 @@ Misc.__mods[#Misc.__mods + 1] = function(SV)
 
     local function hookText(el)
         if HN.tc[el] then return end
-        HN.tc[el] = VXC(el:GetPropertyChangedSignal("Text"), function() replaceText(el) end)
+        HN.tc[el] = el:GetPropertyChangedSignal("Text"):Connect(function() replaceText(el) end)
         replaceText(el)
     end
 
@@ -14868,11 +14864,11 @@ Misc.__mods[#Misc.__mods + 1] = function(SV)
             local function track(pl)
                 if pl == lp then return end
                 refresh(pl)
-                SD.conns[#SD.conns + 1] = VXC(pl:GetAttributeChangedSignal("SpectateTargetUserId"), function() refresh(pl) end)
+                SD.conns[#SD.conns + 1] = pl:GetAttributeChangedSignal("SpectateTargetUserId"):Connect(function() refresh(pl) end)
             end
             for _, pl in ipairs(Players:GetPlayers()) do track(pl) end
-            SD.conns[#SD.conns + 1] = VXC(Players.PlayerAdded, track)
-            SD.conns[#SD.conns + 1] = VXC(Players.PlayerRemoving, function(pl)
+            SD.conns[#SD.conns + 1] = Players.PlayerAdded:Connect(track)
+            SD.conns[#SD.conns + 1] = Players.PlayerRemoving:Connect(function(pl)
                 if SD.times[pl] then SD.times[pl] = nil updatePanel() end
             end)
             SD.hb = every(1, "Privacidade", function()
@@ -14894,7 +14890,7 @@ Misc.__mods[#Misc.__mods + 1] = function(SV)
             local pg = playerGui()
             if not pg then return false, "PlayerGui nao encontrado" end
             task.spawn(function() pcall(hnScan, gen) end)
-            HN.conns[#HN.conns + 1] = VXC(pg.DescendantAdded, function(d)
+            HN.conns[#HN.conns + 1] = pg.DescendantAdded:Connect(function(d)
                 if TEXT_CLASSES[d.ClassName] then hookText(d)
                 elseif IMG_CLASSES[d.ClassName] then hideAvatar(d) end
             end)
@@ -14902,8 +14898,8 @@ Misc.__mods[#Misc.__mods + 1] = function(SV)
                 task.wait(0.5)
                 if gen == HN.gen then refreshNames() end
             end
-            HN.conns[#HN.conns + 1] = VXC(Players.PlayerAdded, function() task.spawn(renames) end)
-            HN.conns[#HN.conns + 1] = VXC(Players.PlayerRemoving, function() task.spawn(renames) end)
+            HN.conns[#HN.conns + 1] = Players.PlayerAdded:Connect(function() task.spawn(renames) end)
+            HN.conns[#HN.conns + 1] = Players.PlayerRemoving:Connect(function() task.spawn(renames) end)
             HN.hb = every(3, "Privacidade", function()
                 HN.tick = HN.tick + 1
                 -- se der erro na varredura, libera a proxima
@@ -15032,7 +15028,7 @@ Misc.__mods[#Misc.__mods + 1] = function(SV)
             for _, pl in ipairs(Players:GetPlayers()) do
                 if pl ~= lp then task.spawn(staffCheck, pl) end
             end
-            ST.conn = VXC(Players.PlayerAdded, function(pl)
+            ST.conn = Players.PlayerAdded:Connect(function(pl)
                 task.wait(0.5)
                 staffCheck(pl)
             end)
@@ -15485,13 +15481,13 @@ Misc.__mods[#Misc.__mods + 1] = function(SV)
         for _, m in ipairs(ch:GetDescendants()) do
             if m:IsA("Motor6D") and m.Part0 and m.Part1
                 and m.Name ~= "RootJoint" and m.Name ~= "Root" then
-                local a0 = VXI("Attachment")
+                local a0 = Instance.new("Attachment")
                 a0.CFrame = m.C0
                 a0.Parent = m.Part0
-                local a1 = VXI("Attachment")
+                local a1 = Instance.new("Attachment")
                 a1.CFrame = m.C1
                 a1.Parent = m.Part1
-                local bs = VXI("BallSocketConstraint")
+                local bs = Instance.new("BallSocketConstraint")
                 bs.Attachment0, bs.Attachment1 = a0, a1
                 bs.LimitsEnabled = true
                 bs.TwistLimitsEnabled = true
@@ -15568,29 +15564,29 @@ Misc.__mods[#Misc.__mods + 1] = function(SV)
         local S = SV.S
         local a = { hum = hum }
         FF.active = a
-        a.flag = VXI("BoolValue")
+        a.flag = Instance.new("BoolValue")
         a.flag.Name = "IsFlipping"
         a.flag.Parent = ch
         local dir = hum.MoveDirection
         if dir.Magnitude < 0.1 then dir = hrp.CFrame.LookVector end
         hum.PlatformStand = true
-        a.att = VXI("Attachment")
+        a.att = Instance.new("Attachment")
         a.att.Name = "FlipAttachment"
         a.att.Parent = hrp
-        a.lv = VXI("LinearVelocity")
+        a.lv = Instance.new("LinearVelocity")
         a.lv.MaxForce = math.huge
         a.lv.VectorVelocity = dir * S.fn_flip_dist + Vector3.new(0, S.fn_flip_height, 0)
         a.lv.Attachment0 = a.att
         a.lv.Parent = hrp
         local dur = S.fn_flip_dur
         local w = (2 * math.pi) / dur
-        a.av = VXI("AngularVelocity")
+        a.av = Instance.new("AngularVelocity")
         a.av.MaxTorque = math.huge
         a.av.AngularVelocity = hrp.CFrame.RightVector * w
         a.av.Attachment0 = a.att
         a.av.Parent = hrp
         local t0 = os.clock()
-        a.conn = VXC(RunService.Heartbeat, function()
+        a.conn = RunService.Heartbeat:Connect(function()
             if FF.active ~= a then return end
             if not hrp.Parent then ffCleanup() return end
             a.av.AngularVelocity = hrp.CFrame.RightVector * w
@@ -15716,7 +15712,7 @@ Misc.__mods[#Misc.__mods + 1] = function(SV)
                         local ok, e = pcall(invApply, lp.Character)
                         if not ok then SV.err("Divertido", e) end
                     end)
-                    INV.conns[#INV.conns + 1] = VXC(lp.CharacterAdded, function(ch)
+                    INV.conns[#INV.conns + 1] = lp.CharacterAdded:Connect(function(ch)
                         task.spawn(function()
                             task.wait(0.5)
                             if on("Invisibility") then
@@ -15732,7 +15728,7 @@ Misc.__mods[#Misc.__mods + 1] = function(SV)
             Noclip = {
                 start = function()
                     ncStop()
-                    NC.conn = VXC(RunService.Stepped, function()
+                    NC.conn = RunService.Stepped:Connect(function()
                         if not on("Noclip") then return end
                         local ch = lp.Character
                         if not ch then return end
@@ -15740,7 +15736,7 @@ Misc.__mods[#Misc.__mods + 1] = function(SV)
                         if NC.char ~= ch then
                             if NC.add then NC.add:Disconnect() end
                             NC.char, NC.parts = ch, nil
-                            NC.add = VXC(ch.DescendantAdded, function() NC.parts = nil end)
+                            NC.add = ch.DescendantAdded:Connect(function() NC.parts = nil end)
                         end
                         local parts = NC.parts
                         if not parts then
@@ -16064,7 +16060,7 @@ local function addButton(body, label, fn)
     }, row)
     homeCorner(btn, 8)
     homeStroke(btn, HOME_COLORS.Purple, 1, 0.3)
-    VXC(btn.MouseButton1Click, function()
+    btn.MouseButton1Click:Connect(function()
         local ok, e = pcall(fn)
         if not ok then Misc.err("botao " .. label, e) Misc.say("Erro: " .. tostring(e):sub(1, 60)) end
         refreshAll()
@@ -16121,7 +16117,7 @@ for _, tab in ipairs(tabList) do
         columns[c] = col
     end
     subpages[tab.name] = cols
-    VXC(btn.MouseButton1Click, function() showTab(tab.name) end)
+    btn.MouseButton1Click:Connect(function() showTab(tab.name) end)
 
     for _, card in ipairs(tab.cards) do
         local feats = {}
@@ -16151,13 +16147,13 @@ Misc.onMsg = function(msg)
     msgLabel.TextColor3 = HOME_COLORS.PurpleBright
 end
 
-VXC(offBtn.MouseButton1Click, function()
+offBtn.MouseButton1Click:Connect(function()
     Misc.disableAll()
     msgLabel.Text = "Tudo desligado."
     msgLabel.TextColor3 = HOME_MUTED
 end)
 
-VXC(diagBtn.MouseButton1Click, function()
+diagBtn.MouseButton1Click:Connect(function()
     diagBox.Visible = not diagBox.Visible
     if diagBox.Visible then
         local ok, text = pcall(Misc.diagnose)
@@ -16409,7 +16405,7 @@ Misc.__buildUI()
         local b = mk("TextButton", { AutoButtonColor = false, Text = "", BackgroundColor3 = ROW }, parent)
         for k, v in pairs(props) do b[k] = v end
         homeCorner(b, 9)
-        VXC(b.MouseButton1Click, function() fn(b) end)
+        b.MouseButton1Click:Connect(function() fn(b) end)
         return b
     end
 
@@ -16477,8 +16473,6 @@ Misc.__buildUI()
         end
         -- tela propria: aparece mesmo com o menu fechado
         noteGui = mk("ScreenGui", { Name = "VisionXNotify", ResetOnSpawn = false, DisplayOrder = 1000 }, parent)
-        VXSession = VXSession or { objs = {} }
-        VXSession.objs[#VXSession.objs + 1] = noteGui
         local natal = Theme and Theme.natal
         local accent = natal and Color3.fromRGB(255, 36, 66) or Color3.fromRGB(168, 85, 247)
         local mono = Theme and Theme.mono
@@ -16516,7 +16510,6 @@ Misc.__buildUI()
         end)
     end
     local function notify(iconKey, title, detail)
-        if VXSession and VXSession.dead then return end
         local ok, e = pcall(showNote, iconKey, title, detail)
         if not ok then warn("[VisionX Aviso] " .. tostring(e)) end
     end
@@ -16542,7 +16535,7 @@ Misc.__buildUI()
     tabButtons = VXTabBar(bar, 0, { "Salvas", "Compartilhar", "Menu" },
         { Purple = HOME_COLORS.Purple, White = HOME_COLORS.White }, ROW)
     for name, b in pairs(tabButtons) do
-        VXC(b.MouseButton1Click, function() showTab(name) end)
+        b.MouseButton1Click:Connect(function() showTab(name) end)
     end
     status = text(holder, "", 10, 0, 0, { 1, 0 }, 12, VXFont.Medium, HOME_MUTED)
     status.LayoutOrder = nextOrder()
@@ -16759,7 +16752,7 @@ Misc.__buildUI()
             empty.TextXAlignment = Enum.TextXAlignment.Center
         end
     end
-    VXC(searchBox:GetPropertyChangedSignal("Text"), function() renderList() end)
+    searchBox:GetPropertyChangedSignal("Text"):Connect(function() renderList() end)
 
     local actions = block(tabs.Salvas, 32, false)
     iconButton(actions, "open", "Carregar", { Size = UDim2.new(0.5, -3, 1, 0) }, function() load(selected) end)
@@ -16800,7 +16793,7 @@ Misc.__buildUI()
             knob.Position = UDim2.fromOffset(meta[key] and 18 or 2, 2)
         end
         render()
-        VXC(row.MouseButton1Click, function()
+        row.MouseButton1Click:Connect(function()
             meta[key] = not meta[key]
             render()
             saveMeta()
@@ -17011,7 +17004,7 @@ Misc.__buildUI()
         fill.Size = UDim2.new((meta.scale - 50) / 50, 0, 1, 0)
     end
     renderSize()
-    VXC(track.InputBegan, function(i)
+    track.InputBegan:Connect(function(i)
         if i.UserInputType ~= Enum.UserInputType.Touch and i.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
         page.ScrollingEnabled = false
         local function set(px)
@@ -17021,10 +17014,10 @@ Misc.__buildUI()
         end
         set(i.Position.X)
         local move, stop
-        move = VXC(UIS.InputChanged, function(c)
+        move = UIS.InputChanged:Connect(function(c)
             if c == i or c.UserInputType == Enum.UserInputType.MouseMovement then set(c.Position.X) end
         end)
-        stop = VXC(i.Changed, function()
+        stop = i.Changed:Connect(function()
             if i.UserInputState == Enum.UserInputState.End then
                 move:Disconnect()
                 stop:Disconnect()
@@ -17076,7 +17069,6 @@ Misc.__buildUI()
     task.spawn(function()
         while page.Parent do
             task.wait(3)
-            if not page.Parent then break end
             if meta.autosave and active and not busy and canFile then
                 pcall(function()
                     local json = encode()
@@ -17091,10 +17083,3 @@ Misc.__buildUI()
         end
     end)
 end)()
-
--- o botao Fechar do menu desliga as funcoes das 5 abas
-if VXSession then
-    for _, mod in pairs({ Combat, Visuals, Survivor, Killer, Misc }) do
-        VXSession.cleaners[#VXSession.cleaners + 1] = mod.disableAll
-    end
-end
