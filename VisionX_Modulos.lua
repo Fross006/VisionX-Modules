@@ -14,7 +14,7 @@ VXCardSub = {
     ["Silent Aim"]="Mira invisivel", ["Aim Assist"]="Trava no mais proximo", ["Chance"]="Tiro do Chance",
     ["Dusekkar"]="Plasma e escudo", ["Elliot"]="Arremesso de pizza", ["Guest 1337"]="Punch · Charge",
     ["Jane Doe"]="Cristais", ["Shedletsky"]="Espada", ["1x1x1x1"]="1x4 Aimbot", ["Azure"]="Ataques do Azure",
-    ["John Doe"]="Habilidades", ["Nosferatu"]="Habilidades", ["Sixer"]="Habilidades", ["c00lkidd"]="Habilidades",
+    ["John Doe"]="Habilidades", ["Nosferatu"]="Habilidades", ["Stalker"]="Habilidades", ["Sixer"]="Habilidades", ["c00lkidd"]="Habilidades",
     ["Noli"]="Habilidades", ["Slasher"]="Habilidades", ["Two Time"]="Adagas", ["Veeronica"]="Skate",
     ["007n7"]="Clones", ["ESP Survivors"]="Contorno dos survivors", ["ESP Killer"]="Contorno do killer",
     ["Projectile ESP"]="Projeteis no mapa", ["Tracers"]="Linhas ate os players", ["ESP Geradores"]="Progresso e status",
@@ -13521,12 +13521,10 @@ Killer.__mods[#Killer.__mods + 1] = function(SV)
             },
         },
         spec = {
-            tab = "Stalker",
+            tab = "Personagens",
             cards = {
-                { title = "Anti Nightfall", col = 1, open = true, items = {
+                { title = "Stalker", col = 1, open = true, items = {
                     { t = "feature", key = "AntiNightfall", label = "Anti Nightfall", desc = "Remove a escuridao do Stalker" },
-                } },
-                { title = "Auto Mutilation", col = 2, open = true, items = {
                     { t = "feature", key = "AutoMutilation", label = "Auto Mutilation", desc = "Ataca quem chegar perto" },
                     { t = "slider", key = "stk_range", label = "Alcance", min = 5, max = 15, step = 0.5 },
                     { t = "setting", key = "stk_face", label = "Virar pro alvo", desc = "Gira o personagem" },
@@ -13660,7 +13658,7 @@ end
 ----------------------------------------------------------------
 -- Sub-abas geradas a partir das specs dos modulos
 ----------------------------------------------------------------
-local TAB_ORDER = { "Ataque", "Defesa", "Personagens", "Stalker" }
+local TAB_ORDER = { "Ataque", "Defesa", "Personagens" }
 
 -- agrupa specs com o mesmo nome de aba
 local tabs, tabList = {}, {}
