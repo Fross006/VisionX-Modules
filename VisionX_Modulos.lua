@@ -638,7 +638,7 @@ local S = {
     SilentSel = {
         ["Void Star"] = false, ["Corrupt Nature"] = false, ["Infernal Cry"] = false,
         ["Hunter's Feast"] = false, ["Crystal Pitch"] = false, ["Plasma Beam"] = false,
-        ["Azure Tentacles"] = false,
+        ["Azure Tentacles"] = false, ["Wall Grab"] = false, ["Telekinesis"] = false,
     },
     SilentLead = 0.15, SilentPing = false,
     -- Jane Doe
@@ -2490,7 +2490,7 @@ local MODE_OPTS = { "Camera", "Character", "Both" }
 do
     local b = newCard(colL, "Silent Aim", { "Silent" }, true)
     addFeature(b, "Silent Aim", "Silent", "Mira invisivel, a camera nao mexe")
-    addChips(b, { "Void Star", "Corrupt Nature", "Infernal Cry", "Hunter's Feast", "Crystal Pitch", "Plasma Beam", "Azure Tentacles" }, S.SilentSel)
+    addChips(b, { "Void Star", "Corrupt Nature", "Infernal Cry", "Hunter's Feast", "Crystal Pitch", "Plasma Beam", "Azure Tentacles", "Wall Grab", "Telekinesis" }, S.SilentSel)
     addSlider(b, "Lead time", "SilentLead", 0, 0.5, 0.01, " s")
     addSetting(b, "Ping compensation", "SilentPing")
 end
@@ -13125,6 +13125,422 @@ Killer.__mods[#Killer.__mods + 1] = function(SV)
     })
 end
 
+Killer.__names[#Killer.__names + 1] = "Stalker"
+Killer.__mods[#Killer.__mods + 1] = function(SV)
+    -- Logica de mira/mutilation baseada no script Stalker-features (autor: lzzsnzl)
+    local lp = Players.LocalPlayer
+    local RS = game:GetService("ReplicatedStorage")
+    local RunService = game:GetService("RunService")
+    local Lighting = game:GetService("Lighting")
+    local Tags = game:GetService("CollectionService")
+    local FLAT = Vector3.new(1, 0, 1)
+
+    local function load(...)
+        local cur = RS
+        for _, n in ipairs({ ... }) do cur = cur and cur:FindFirstChild(n) end
+        if not cur then return nil end
+        local ok, m = pcall(require, cur)
+        return ok and type(m) == "table" and m or nil
+    end
+    local function folder(name)
+        local p = workspace:FindFirstChild("Players")
+        return p and p:FindFirstChild(name)
+    end
+
+    local actors, actor, actorAt = nil, nil, 0
+    local function stalker()
+        if os.clock() - actorAt < 0.15 then return actor end
+        actorAt, actor = os.clock(), nil
+        actors = actors or load("Modules", "Gameplay", "Actors")
+        for _, a in pairs(actors and actors.CurrentActors or {}) do
+            if type(a) == "table" and a.ActorName == "Stalker" and not a.IsDestroyed
+                and (a.Player == lp or a.Rig == lp.Character) then
+                actor = a
+            end
+        end
+        return actor
+    end
+    local function cfg(a, name) return (a.Config and a.Config[name]) or {} end
+    local function range(a, base, key, fallback)
+        if a.State and a.State.StopNightfall ~= nil then
+            return base * (cfg(a, "Nightfall")[key] or fallback)
+        end
+        return base
+    end
+    local function myRoot()
+        local c = lp.Character
+        return c and c:FindFirstChild("HumanoidRootPart")
+    end
+
+    local ray = RaycastParams.new()
+    ray.FilterType = Enum.RaycastFilterType.Exclude
+    ray.RespectCanCollide = true
+    local function cast(from, dir)
+        ray.FilterDescendantsInstances = { workspace:FindFirstChild("Players") }
+        return workspace:Raycast(from, dir, ray)
+    end
+    local function clear(from, to)
+        return cast(from, to - from) == nil
+    end
+
+    local function ping()
+        local ok, v = pcall(function() return lp:GetNetworkPing() end)
+        return ok and math.clamp(v, 0, 0.3) or 0.08
+    end
+
+    -- sobrevivente vivo mais perto de origin
+    local function pick(origin, maxDist, needSight)
+        local best, bestHum, bestD = nil, nil, maxDist
+        local sf = folder("Survivors")
+        for _, m in ipairs(sf and sf:GetChildren() or {}) do
+            local hum = m:FindFirstChildOfClass("Humanoid")
+            local root = m:FindFirstChild("HumanoidRootPart")
+            if hum and root and hum.Health > 0 and m ~= lp.Character then
+                local d = (root.Position - origin).Magnitude
+                if d < bestD and (not needSight or clear(origin, root.Position)) then
+                    best, bestHum, bestD = root, hum, d
+                end
+            end
+        end
+        return best, bestHum
+    end
+    local function lead(root, t)
+        local v = root.AssemblyLinearVelocity * FLAT
+        if v.Magnitude > 120 then return root.Position end
+        return root.Position + v * t
+    end
+
+    ------------------------------------------------------------ silent aim
+    local boulder, boulderAt, summoning = nil, 0, false
+    local function want(chip)
+        local C = Combat and Combat.S
+        return not VXSession.dead and C and C.On.Silent and C.SilentSel[chip] == true
+    end
+    local function holding(a)
+        if boulder and os.clock() - boulderAt < 0.6 then return true end
+        local b = a.State and a.State.Boulders
+        return type(b) == "table" and next(b) ~= nil
+    end
+    local function onWall(a)
+        local s = a.State
+        if type(s) ~= "table" or holding(a) then return false end
+        return s.Wall ~= nil or s.WallAttached or s.OnWall or s.Hanging or s.WallHanging
+            or s.IsHanging or s.WallAiming or s.AimingWall or s.WallSurface ~= nil
+            or (type(s.WallState) == "string" and s.WallState ~= "" and s.WallState ~= "None")
+    end
+
+    local function throwTarget(a, origin)
+        local tk = cfg(a, "Telekinesis")
+        local root = pick(origin, range(a, tk.ThrowRange or 150, "ThrowRangeScale", 1.75), true)
+        if not root then return nil end
+        local speed = math.max(tk.ThrowSpeed or 175, 1)
+        local pred = root.Position
+        for _ = 1, 4 do -- tempo de voo + ping
+            pred = lead(root, (pred - origin).Magnitude / speed + ping() + 0.06)
+        end
+        if not clear(origin, pred) then pred = root.Position end
+        return pred - Vector3.new(0, 0.35, 0)
+    end
+    local function summonTarget(a)
+        local me = myRoot()
+        if not me then return nil end
+        local max = range(a, cfg(a, "Telekinesis").SummonRange or 60, "SummonRangeScale", 1.75) - 2
+        local root = pick(me.Position, math.huge, false)
+        if not root then return nil end
+        local off = lead(root, 0.35) - me.Position
+        if off.Magnitude > max then off = off.Unit * max end
+        local hit = cast(me.Position + off + Vector3.new(0, 6, 0), Vector3.new(0, -24, 0))
+        if hit and hit.Normal.Y > 0.85 then return hit.Position, me.Position end
+    end
+    local function wallTarget(a)
+        local me = myRoot()
+        if not me then return nil end
+        local wg = cfg(a, "WallGrab")
+        local max = range(a, wg.Range or 150, "WallGrabRangeScale", 3)
+        local root = pick(me.Position, max, false)
+        if not root then return nil end
+        local t = (root.Position - me.Position).Magnitude / math.max(wg.FlightSpeed or 150, 1)
+        local hit = cast(lead(root, t + ping() + 0.1) + Vector3.new(0, 3, 0), Vector3.new(0, -22, 0))
+        if hit and hit.Normal.Y >= math.cos(math.rad(wg.FloorAngleTolerance or 30))
+            and (hit.Position - me.Position).Magnitude <= max then
+            return hit.Position, me.Position
+        end
+    end
+
+    local restores, wrapped, status = {}, {}, { throw = false, aim = false, net = false }
+    local function hook(fn, make)
+        if type(fn) ~= "function" or type(hookfunction) ~= "function" or wrapped[fn] then return false end
+        local orig
+        local ok, old = pcall(hookfunction, fn, make(function(...) return orig(...) end))
+        if not ok or type(old) ~= "function" then return false end
+        orig, wrapped[fn] = old, true
+        restores[#restores + 1] = function() pcall(hookfunction, fn, old) end
+        return true
+    end
+
+    local function hookThrow(fn)
+        status.throw = hook(fn, function(orig)
+            return function(a, rootPart, pos, ...)
+                if typeof(pos) == "Vector3" and want("Telekinesis") and stalker() then
+                    boulder, boulderAt = pos, os.clock()
+                    local t = throwTarget(stalker(), pos)
+                    if t then return t, t, t, true end
+                end
+                return orig(a, rootPart, pos, ...)
+            end
+        end)
+    end
+    local function hookAim(fn)
+        status.aim = hook(fn, function(orig)
+            return function(...)
+                local a, t, origin = stalker(), nil, nil
+                if a then
+                    if holding(a) then
+                        if want("Telekinesis") and boulder then t, origin = throwTarget(a, boulder), boulder end
+                    elseif summoning then
+                        t, origin = summonTarget(a)
+                    elseif want("Wall Grab") and onWall(a) then
+                        t, origin = wallTarget(a)
+                    end
+                end
+                if t and origin and (t - origin).Magnitude > 0.001 then
+                    return origin, (t - origin).Unit
+                end
+                return orig(...)
+            end
+        end)
+    end
+
+    local seen = {}
+    local function scan(fn, depth)
+        if type(fn) ~= "function" or seen[fn] or depth > 8 then return end
+        seen[fn] = true
+        local ok, name = pcall(debug.info, fn, "n")
+        if ok and name == "getThrowPath" and not status.throw then hookThrow(fn)
+        elseif ok and name == "aimRay" and not status.aim then hookAim(fn) end
+        local okU, ups = pcall(debug.getupvalues, fn)
+        for _, v in pairs(okU and ups or {}) do scan(v, depth + 1) end
+    end
+
+    local function install()
+        local beh = load("Assets", "Killers", "Stalker", "Behavior")
+        if not beh then return end
+        local ab = beh.Abilities or {}
+        table.clear(seen)
+        for _, t in ipairs({ ab.Telekinesis or {}, ab.WallGrab or {}, beh.Owner or {}, beh.Clients or {} }) do
+            for _, f in pairs(t) do scan(f, 0) end
+        end
+        if (not status.throw or not status.aim) and type(getgc) == "function" then
+            for _, f in ipairs(getgc(false)) do
+                if type(f) == "function" then scan(f, 8) end
+            end
+        end
+        hook(ab.Telekinesis and ab.Telekinesis.ClientCallback, function(orig)
+            return function(...)
+                local a = stalker()
+                summoning = a ~= nil and want("Telekinesis") and not holding(a)
+                local r = table.pack(pcall(orig, ...))
+                summoning = false
+                if not r[1] then error(r[2], 0) end
+                return table.unpack(r, 2, r.n)
+            end
+        end)
+        local net = load("Modules", "Network", "Network")
+        if net and not status.net then
+            status.net = hook(net.FireServerConnection, function(orig)
+                return function(self, name, kind, ...)
+                    local a = stalker()
+                    if a and type(name) == "string" then
+                        local args, t = table.pack(...), nil
+                        local use = name == "UseActorAbility"
+                        if holding(a) then
+                            if want("Telekinesis") and boulder
+                                and ((use and args[1] == "Telekinesis") or name:find("ForceThrow", 1, true)) then
+                                t = throwTarget(a, boulder)
+                            end
+                        elseif use and args[1] == "Telekinesis" then
+                            if want("Telekinesis") then t = summonTarget(a) end
+                        elseif want("Wall Grab") and onWall(a) then
+                            if (use and (args[1] == "WallGrab" or args[1] == "Slash"))
+                                or name:find("Wall", 1, true) or name:find("Slam", 1, true) then
+                                t = wallTarget(a)
+                            end
+                        end
+                        if t then
+                            for i = 1, args.n do
+                                if typeof(args[i]) == "Vector3" then args[i] = t end
+                            end
+                            return orig(self, name, kind, table.unpack(args, 1, args.n))
+                        end
+                    end
+                    return orig(self, name, kind, ...)
+                end
+            end)
+        end
+    end
+
+    local alive, tries = true, 0
+    task.spawn(function()
+        while alive and not VXSession.dead do
+            if tries < 3 and (want("Wall Grab") or want("Telekinesis")) and stalker()
+                and not (status.throw and status.aim) then
+                tries = tries + 1
+                pcall(install)
+                if not (status.throw and status.aim) and tries == 3 then
+                    SV.say("Stalker: silent aim incompleto neste executor")
+                end
+            end
+            task.wait(1)
+        end
+    end)
+    VXSession.cleaners[#VXSession.cleaners + 1] = function()
+        alive = false
+        for _, fn in ipairs(restores) do fn() end
+        table.clear(restores)
+    end
+
+    ------------------------------------------------------------ anti nightfall
+    local nfConn, saved, base, nfAt = nil, {}, {}, 0
+    local PROPS = { "ClockTime", "Ambient", "OutdoorAmbient", "Brightness", "FogEnd", "ColorShift_Top", "ColorShift_Bottom" }
+    local function isNF(o)
+        local n = o.Name:lower()
+        return n:find("nightfall", 1, true) or n:find("invertedball", 1, true) or n:find("blackout", 1, true)
+    end
+    local function set(o, prop, value)
+        if o[prop] == value then return end
+        saved[o] = saved[o] or {}
+        if saved[o][prop] == nil then saved[o][prop] = o[prop] end
+        o[prop] = value
+    end
+    local function mute(o)
+        if o:IsA("ScreenGui") or o:IsA("PostEffect") then
+            set(o, "Enabled", false)
+        elseif o:IsA("Atmosphere") then
+            set(o, "Density", 0)
+        elseif o:IsA("BasePart") then
+            set(o, "LocalTransparencyModifier", 1)
+        elseif o:IsA("Model") or o:IsA("Folder") then
+            for _, d in ipairs(o:GetDescendants()) do
+                if d:IsA("BasePart") then set(d, "LocalTransparencyModifier", 1) end
+            end
+        end
+    end
+    local function nfStep()
+        if os.clock() - nfAt < 0.1 then return end
+        nfAt = os.clock()
+        local found = false
+        for _, r in ipairs({ workspace.CurrentCamera, Lighting, lp:FindFirstChildOfClass("PlayerGui"), workspace }) do
+            for _, o in ipairs(r:GetChildren()) do
+                if isNF(o) then found = true mute(o) end
+            end
+        end
+        for _, o in ipairs(Tags:GetTagged("HiddenInNightfall")) do
+            found = true
+            for _, d in ipairs(o:IsA("BasePart") and { o } or o:GetDescendants()) do
+                if d:IsA("BasePart") then d.LocalTransparencyModifier = 0 end
+            end
+        end
+        -- fora do Nightfall guarda a luz do mapa; durante, devolve ela
+        for _, p in ipairs(PROPS) do
+            if not found then base[p] = Lighting[p]
+            elseif base[p] ~= nil then Lighting[p] = base[p] end
+        end
+    end
+
+    ------------------------------------------------------------ auto mutilation
+    local mutConn, animConn, animator, cdUntil, lockRoot, lockUntil, rotHum = nil, nil, nil, 0, nil, 0, nil
+    local ANIMS = { ["122823619449736"] = 1, ["70860577375223"] = 1, ["114536698524812"] = 1,
+        ["101230719357587"] = 1, ["125863433944178"] = 1 }
+    local function release()
+        lockRoot = nil
+        if rotHum then pcall(function() rotHum.AutoRotate = true end) rotHum = nil end
+    end
+    local function face(me, hum)
+        local dir = (lead(lockRoot, 0.22) - me.Position) * FLAT
+        if dir.Magnitude < 0.05 then return end
+        if hum.AutoRotate then hum.AutoRotate, rotHum = false, hum end
+        me.CFrame = me.CFrame:Lerp(CFrame.lookAlong(me.Position, dir.Unit), 0.7)
+    end
+    local function mutStep()
+        local a, me = stalker(), myRoot()
+        local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
+        if not a or not me or not hum or hum.Health <= 0 then release() return end
+        local an = hum:FindFirstChildOfClass("Animator")
+        if an and an ~= animator then
+            if animConn then animConn:Disconnect() end
+            animator = an
+            animConn = an.AnimationPlayed:Connect(function(tr)
+                local id = tr.Animation and tr.Animation.AnimationId:match("%d+")
+                if id and ANIMS[id] then
+                    cdUntil = os.clock() + ((a.Config and a.Config.MutilationCooldown) or 15) - 0.1
+                end
+            end)
+        end
+        local now = os.clock()
+        if lockRoot then
+            if now < lockUntil and lockRoot.Parent then
+                if SV.S.stk_face then face(me, hum) end
+                return
+            end
+            release()
+        end
+        local cd = a.Cooldowns and a.Cooldowns.Mutilation
+        if now < cdUntil or (cd and cd ~= 0) or lp.Character:GetAttribute("Stunned")
+            or (a.AbilityDisablers and next(a.AbilityDisablers)) or holding(a) or onWall(a) then
+            return
+        end
+        local root = pick(me.Position, SV.S.stk_range, SV.S.stk_los)
+        local net = load("Modules", "Network", "Network")
+        if root and math.abs(root.Position.Y - me.Position.Y) <= 5.5 and net then
+            lockRoot, lockUntil, cdUntil = root, now + 0.72, now + 0.8
+            if SV.S.stk_face then face(me, hum) end
+            pcall(function() net:FireServerConnection("UseActorAbility", "REMOTE_EVENT", "Mutilation", nil) end)
+        end
+    end
+
+    SV.register({
+        S = { stk_range = 9.5, stk_los = true, stk_face = true },
+        F = {
+            AntiNightfall = {
+                start = function() nfConn = VXC(RunService.RenderStepped, nfStep) end,
+                stop = function()
+                    if nfConn then nfConn:Disconnect() nfConn = nil end
+                    for o, props in pairs(saved) do
+                        for p, v in pairs(props) do pcall(function() o[p] = v end) end
+                    end
+                    table.clear(saved)
+                end,
+            },
+            AutoMutilation = {
+                start = function() mutConn = VXC(RunService.Heartbeat, mutStep) end,
+                stop = function()
+                    if mutConn then mutConn:Disconnect() mutConn = nil end
+                    if animConn then animConn:Disconnect() animConn, animator = nil, nil end
+                    release()
+                end,
+            },
+        },
+        spec = {
+            tab = "Stalker",
+            cards = {
+                { title = "Anti Nightfall", col = 1, open = true, items = {
+                    { t = "feature", key = "AntiNightfall", label = "Anti Nightfall", desc = "Remove a escuridao do Stalker" },
+                } },
+                { title = "Auto Mutilation", col = 2, open = true, items = {
+                    { t = "feature", key = "AutoMutilation", label = "Auto Mutilation", desc = "Ataca quem chegar perto" },
+                    { t = "slider", key = "stk_range", label = "Alcance", min = 5, max = 15, step = 0.5 },
+                    { t = "setting", key = "stk_face", label = "Virar pro alvo", desc = "Gira o personagem" },
+                    { t = "setting", key = "stk_los", label = "Checar parede", desc = "So com visao livre" },
+                } },
+            },
+        },
+        diagnose = function()
+            return string.format("Stalker: actor=%s trajeto=%s mira=%s rede=%s",
+                tostring(stalker() ~= nil), tostring(status.throw), tostring(status.aim), tostring(status.net))
+        end,
+    })
+end
+
 Killer.__buildUI = function()
 Killer.init()
 local S = Killer.S
@@ -13244,7 +13660,7 @@ end
 ----------------------------------------------------------------
 -- Sub-abas geradas a partir das specs dos modulos
 ----------------------------------------------------------------
-local TAB_ORDER = { "Ataque", "Defesa", "Personagens" }
+local TAB_ORDER = { "Ataque", "Defesa", "Personagens", "Stalker" }
 
 -- agrupa specs com o mesmo nome de aba
 local tabs, tabList = {}, {}
