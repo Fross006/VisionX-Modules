@@ -13188,26 +13188,124 @@ Killer.__mods[#Killer.__mods + 1] = function(SV)
         return ok and math.clamp(v, 0, 0.3) or 0.08
     end
 
-    -- sobrevivente vivo mais perto de origin
-    local function pick(origin, maxDist, needSight)
-        local best, bestHum, bestD = nil, nil, maxDist
+    ------------------------------------------------------------ rastreio de movimento
+    -- guarda as ultimas posicoes de cada sobrevivente para calcular a velocidade real
+    local RING = 24
+    local track = setmetatable({}, { __mode = "k" })
+    local function sample()
+        local now = os.clock()
         local sf = folder("Survivors")
         for _, m in ipairs(sf and sf:GetChildren() or {}) do
-            local hum = m:FindFirstChildOfClass("Humanoid")
-            local root = m:FindFirstChild("HumanoidRootPart")
-            if hum and root and hum.Health > 0 and m ~= lp.Character then
-                local d = (root.Position - origin).Magnitude
-                if d < bestD and (not needSight or clear(origin, root.Position)) then
-                    best, bestHum, bestD = root, hum, d
-                end
+            local r = m:FindFirstChild("HumanoidRootPart")
+            if r then
+                local t = track[r]
+                if not t then t = { ts = {}, ps = {}, i = 0, n = 0 } track[r] = t end
+                t.i = t.i % RING + 1
+                t.ts[t.i], t.ps[t.i] = now, r.Position
+                t.n = math.min(t.n + 1, RING)
             end
         end
-        return best, bestHum
     end
-    local function lead(root, t)
-        local v = root.AssemblyLinearVelocity * FLAT
-        if v.Magnitude > 120 then return root.Position end
-        return root.Position + v * t
+    local trackConn = VXC(RunService.Heartbeat, sample)
+    VXSession.cleaners[#VXSession.cleaners + 1] = function()
+        if trackConn then trackConn:Disconnect() trackConn = nil end
+    end
+
+    -- velocidade media dentro de uma janela (segundos)
+    local function velocity(r, window)
+        local t = track[r]
+        if not t or t.n < 3 then return r.AssemblyLinearVelocity end
+        local ni = t.i
+        local tn, pn = t.ts[ni], t.ps[ni]
+        if os.clock() - tn > 0.25 then return r.AssemblyLinearVelocity end
+        local idx, to, po = ni, tn, pn
+        for _ = 1, t.n - 1 do
+            idx = (idx - 2) % RING + 1
+            local ts = t.ts[idx]
+            if ts == nil or tn - ts > window then break end
+            to, po = ts, t.ps[idx]
+        end
+        local dt = tn - to
+        if dt < 0.04 then return r.AssemblyLinearVelocity end
+        return (pn - po) / dt
+    end
+
+    -- onde o sobrevivente vai estar daqui a t segundos
+    local function predict(root, t)
+        local scale = SV.S.stk_lead or 1
+        local vel, vshort = velocity(root, 0.2), velocity(root, 0.08)
+        local h = vel * FLAT
+        if h.Magnitude > 110 then h = Vector3.zero end
+        local h2 = vshort * FLAT
+        if h.Magnitude > 4 then
+            if h2.Magnitude < 2 then
+                scale = scale * 0.25 -- acabou de parar
+            elseif h.Unit:Dot(h2.Unit) < 0.6 then
+                scale = scale * 0.5 -- esta virando
+            end
+        end
+        local pos = root.Position + h * t * scale
+        local hum = root.Parent and root.Parent:FindFirstChildOfClass("Humanoid")
+        if hum and hum.FloorMaterial == Enum.Material.Air then
+            local vy = math.clamp(vel.Y, -120, 120)
+            local dy = math.clamp(vy * t - 0.5 * workspace.Gravity * t * t, -40, 25)
+            local top = root.Position + Vector3.new(0, 1, 0)
+            if dy < 0 then
+                local hit = cast(top, Vector3.new(0, dy - 2.5, 0))
+                if hit then dy = math.max(dy, hit.Position.Y + 2.5 - root.Position.Y) end
+            end
+            pos = pos + Vector3.new(0, dy, 0)
+        end
+        return pos
+    end
+    local function lead(root, t) return predict(root, t) end
+
+    -- sobrevivente vivo: prioriza quem esta na mira (camera), perto pesa mais
+    local lastPick, lastPickAt = nil, 0
+    local function pickBest(origin, maxDist, needSight)
+        local cam = workspace.CurrentCamera
+        local cf = cam and cam.CFrame
+        local useCross = SV.S.stk_cross ~= false
+        local function search(sight)
+            local best, bestHum, bestScore
+            local sf = folder("Survivors")
+            for _, m in ipairs(sf and sf:GetChildren() or {}) do
+                local hum = m:FindFirstChildOfClass("Humanoid")
+                local root = m:FindFirstChild("HumanoidRootPart")
+                if hum and root and hum.Health > 0 and m ~= lp.Character then
+                    local d = (root.Position - origin).Magnitude
+                    if d <= maxDist then
+                        local score = d
+                        if useCross and cf then
+                            local to = root.Position - cf.Position
+                            if to.Magnitude > 0.1 then
+                                local ang = math.deg(math.acos(math.clamp(cf.LookVector:Dot(to.Unit), -1, 1)))
+                                score = ang * math.clamp(d / 25, 0.2, 1) + d * 0.05
+                            end
+                        end
+                        if lastPick == root and os.clock() - lastPickAt < 0.8 then score = score - 10 end
+                        if (not bestScore or score < bestScore)
+                            and (not sight or clear(origin, root.Position)
+                                or clear(origin, root.Position + Vector3.new(0, 1.5, 0))
+                                or (cf and clear(cf.Position, root.Position))) then
+                            best, bestHum, bestScore = root, hum, score
+                        end
+                    end
+                end
+            end
+            return best, bestHum
+        end
+        local root, hum = search(needSight)
+        if not root and needSight then
+            -- ninguem com visao: se alguem esta bem colado, mira nele mesmo assim
+            local r2, h2 = search(false)
+            if r2 and (r2.Position - origin).Magnitude <= 14 then root, hum = r2, h2 end
+        end
+        if root then lastPick, lastPickAt = root, os.clock() end
+        return root, hum
+    end
+    local function pick(origin, maxDist, needSight)
+        return pickBest(origin, maxDist, needSight)
     end
 
     ------------------------------------------------------------ silent aim
@@ -13234,22 +13332,37 @@ Killer.__mods[#Killer.__mods + 1] = function(SV)
         local root = pick(origin, range(a, tk.ThrowRange or 150, "ThrowRangeScale", 1.75), true)
         if not root then return nil end
         local speed = math.max(tk.ThrowSpeed or 175, 1)
+        local extra = ping() + 0.08
+        local yoff = Vector3.new(0, SV.S.stk_aimy or -0.35, 0)
+        -- tempo de voo depende de onde ele vai estar: itera ate estabilizar
         local pred = root.Position
-        for _ = 1, 4 do -- tempo de voo + ping
-            pred = lead(root, (pred - origin).Magnitude / speed + ping() + 0.06)
+        for _ = 1, 5 do
+            pred = lead(root, (pred - origin).Magnitude / speed + extra)
         end
-        if not clear(origin, pred) then pred = root.Position end
-        return pred - Vector3.new(0, 0.35, 0)
+        -- se a previsao bate na parede, encurta o lead ate ter caminho livre
+        if not clear(origin, pred + yoff) then
+            local base = root.Position
+            local found = false
+            for _, k in ipairs({ 0.65, 0.35, 0.15 }) do
+                local p2 = base + (pred - base) * k
+                if clear(origin, p2 + yoff) then pred, found = p2, true break end
+            end
+            if not found then pred = base end
+        end
+        return pred + yoff
     end
     local function summonTarget(a)
         local me = myRoot()
         if not me then return nil end
         local max = range(a, cfg(a, "Telekinesis").SummonRange or 60, "SummonRangeScale", 1.75) - 2
-        local root = pick(me.Position, math.huge, false)
+        local root = pick(me.Position, max + 25, false)
         if not root then return nil end
-        local off = lead(root, 0.35) - me.Position
+        local off = lead(root, 0.4 + ping()) - me.Position
         if off.Magnitude > max then off = off.Unit * max end
         local hit = cast(me.Position + off + Vector3.new(0, 6, 0), Vector3.new(0, -24, 0))
+        if not (hit and hit.Normal.Y > 0.85) then
+            hit = cast(me.Position + off + Vector3.new(0, 30, 0), Vector3.new(0, -70, 0))
+        end
         if hit and hit.Normal.Y > 0.85 then return hit.Position, me.Position end
     end
     local function wallTarget(a)
@@ -13455,16 +13568,48 @@ Killer.__mods[#Killer.__mods + 1] = function(SV)
         lockRoot = nil
         if rotHum then pcall(function() rotHum.AutoRotate = true end) rotHum = nil end
     end
-    local function face(me, hum)
-        local dir = (lead(lockRoot, 0.22) - me.Position) * FLAT
-        if dir.Magnitude < 0.05 then return end
+    local function faceDir(me, root)
+        local dir = (lead(root, 0.2) - me.Position) * FLAT
+        if dir.Magnitude < 0.05 then return nil end
+        return dir.Unit
+    end
+    local function face(me, hum, snap)
+        local dir = lockRoot and faceDir(me, lockRoot)
+        if not dir then return end
         if hum.AutoRotate then hum.AutoRotate, rotHum = false, hum end
-        me.CFrame = me.CFrame:Lerp(CFrame.lookAlong(me.Position, dir.Unit), 0.7)
+        local goal = CFrame.lookAlong(me.Position, dir)
+        me.CFrame = snap and goal or me.CFrame:Lerp(goal, 0.8)
+    end
+    -- alvo mais perto na horizontal, dentro do alcance e da altura
+    local function mutPick(me)
+        local best, bestD
+        local rng = SV.S.stk_range
+        local sf = folder("Survivors")
+        for _, m in ipairs(sf and sf:GetChildren() or {}) do
+            local hum = m:FindFirstChildOfClass("Humanoid")
+            local root = m:FindFirstChild("HumanoidRootPart")
+            if hum and root and hum.Health > 0 and m ~= lp.Character then
+                local off = root.Position - me.Position
+                local h = (off * FLAT).Magnitude
+                if h <= rng and math.abs(off.Y) <= 5.5 and (not bestD or h < bestD)
+                    and (not SV.S.stk_los or clear(me.Position, root.Position)
+                        or clear(me.Position + Vector3.new(0, 1.5, 0), root.Position + Vector3.new(0, 1.5, 0))) then
+                    best, bestD = root, h
+                end
+            end
+        end
+        return best
+    end
+    local pending, fireAt = false, 0
+    local function fireMutilation(net, now)
+        pending = false
+        cdUntil = now + 0.8
+        pcall(function() net:FireServerConnection("UseActorAbility", "REMOTE_EVENT", "Mutilation", nil) end)
     end
     local function mutStep()
         local a, me = stalker(), myRoot()
         local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
-        if not a or not me or not hum or hum.Health <= 0 then release() return end
+        if not a or not me or not hum or hum.Health <= 0 then pending = false release() return end
         local an = hum:FindFirstChildOfClass("Animator")
         if an and an ~= animator then
             if animConn then animConn:Disconnect() end
@@ -13477,11 +13622,22 @@ Killer.__mods[#Killer.__mods + 1] = function(SV)
             end)
         end
         local now = os.clock()
+        local net = load("Modules", "Network", "Network")
         if lockRoot then
-            if now < lockUntil and lockRoot.Parent then
-                if SV.S.stk_face then face(me, hum) end
+            local alive = lockRoot.Parent and now < lockUntil
+            if pending then
+                local off = lockRoot.Position - me.Position
+                if not lockRoot.Parent or (off * FLAT).Magnitude > SV.S.stk_range + 2.5 then
+                    alive = false -- fugiu antes de bater
+                    pending = false
+                end
+            end
+            if alive then
+                if SV.S.stk_face then face(me, hum, false) end
+                if pending and now >= fireAt and net then fireMutilation(net, now) end
                 return
             end
+            pending = false
             release()
         end
         local cd = a.Cooldowns and a.Cooldowns.Mutilation
@@ -13489,17 +13645,31 @@ Killer.__mods[#Killer.__mods + 1] = function(SV)
             or (a.AbilityDisablers and next(a.AbilityDisablers)) or holding(a) or onWall(a) then
             return
         end
-        local root = pick(me.Position, SV.S.stk_range, SV.S.stk_los)
-        local net = load("Modules", "Network", "Network")
-        if root and math.abs(root.Position.Y - me.Position.Y) <= 5.5 and net then
-            lockRoot, lockUntil, cdUntil = root, now + 0.72, now + 0.8
-            if SV.S.stk_face then face(me, hum) end
-            pcall(function() net:FireServerConnection("UseActorAbility", "REMOTE_EVENT", "Mutilation", nil) end)
+        local root = mutPick(me)
+        if root and net then
+            lockRoot = root
+            local wait = false
+            if SV.S.stk_face then
+                local dir = faceDir(me, root)
+                local lv = me.CFrame.LookVector * FLAT
+                if dir and lv.Magnitude > 0.01 then
+                    wait = math.deg(math.acos(math.clamp(lv.Unit:Dot(dir), -1, 1))) > 12
+                end
+                face(me, hum, true) -- vira de uma vez antes do golpe
+            end
+            if wait then
+                -- da um instante pro servidor ver a nova direcao antes do golpe
+                pending, fireAt = true, now + math.clamp(ping() * 0.6, 0.04, 0.1)
+                lockUntil, cdUntil = fireAt + 0.72, fireAt + 0.8
+            else
+                lockUntil = now + 0.72
+                fireMutilation(net, now)
+            end
         end
     end
 
     SV.register({
-        S = { stk_range = 9.5, stk_los = true, stk_face = true },
+        S = { stk_range = 9.5, stk_los = true, stk_face = true, stk_cross = true, stk_lead = 1, stk_aimy = -0.35 },
         F = {
             AntiNightfall = {
                 start = function() nfConn = VXC(RunService.RenderStepped, nfStep) end,
@@ -13529,6 +13699,9 @@ Killer.__mods[#Killer.__mods + 1] = function(SV)
                     { t = "slider", key = "stk_range", label = "Alcance", min = 5, max = 15, step = 0.5 },
                     { t = "setting", key = "stk_face", label = "Virar pro alvo", desc = "Gira o personagem" },
                     { t = "setting", key = "stk_los", label = "Checar parede", desc = "So com visao livre" },
+                    { t = "setting", key = "stk_cross", label = "Priorizar a mira", desc = "Telekinesis pega quem esta na camera" },
+                    { t = "slider", key = "stk_lead", label = "Previsao (Telekinesis)", min = 0, max = 2, step = 0.05 },
+                    { t = "slider", key = "stk_aimy", label = "Altura da mira", min = -2, max = 1, step = 0.05 },
                 } },
             },
         },
