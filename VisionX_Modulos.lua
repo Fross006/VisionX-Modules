@@ -3657,6 +3657,31 @@ local function wanted()
     addTeam("Survivors", "Survivor")
     addTeam("Killers", "Killer")
 
+    -- Lobby: enquanto ninguem esta nas pastas Survivors/Killers (partida nao comecou),
+    -- mostra os outros jogadores onde quer que o personagem esteja
+    local function teamHas(folderName)
+        local fol = pf and pf:FindFirstChild(folderName)
+        if not fol then return false end
+        for _, ch in ipairs(fol:GetChildren()) do
+            if ch ~= lp.Character and ch:IsA("Model") then return true end
+        end
+        return false
+    end
+    if not teamHas("Survivors") and not teamHas("Killers") then
+        local esp = S.On[KIND.Survivor.feature] == true
+        if esp or S.On.Tracers then
+            for _, plr in ipairs(Players:GetPlayers()) do
+                local ch = plr.Character
+                if plr ~= lp and ch and ch.Parent and ch ~= lp.Character and ch:IsA("Model") then
+                    local hum = ch:FindFirstChildOfClass("Humanoid")
+                    if not hum or hum.Health > 0 then
+                        list[ch] = { kind = "Survivor", esp = esp }
+                    end
+                end
+            end
+        end
+    end
+
     local map, ing = ingameMap()
     if S.On.GenESP and map then
         refreshGenNet()
