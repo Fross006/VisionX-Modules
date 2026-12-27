@@ -968,7 +968,7 @@ function Combat.pick(o)
             end
         end
     end
-    return best, bestPart
+    return best, bestPart, bestScore
 end
 
 local function liveRoot(m, fname, origin, range, undet)
@@ -984,25 +984,71 @@ end
 ----------------------------------------------------------------
 -- Aplicar a mira
 ----------------------------------------------------------------
-local function lookCamera(point, a)
+-- ARBITRO: os recursos pedem a mira; so um pedido de camera e um de personagem sao aplicados por
+-- quadro. Antes cada job escrevia direto, em ordem aleatoria (pairs), e a camera tremia/travava.
+local frame = { active = false, prio = 0, cam = nil, char = nil }
+local rotHum, rotPrev = nil, nil      -- AutoRotate desligado enquanto a mira gira o personagem
+local MAX_Y = math.sin(math.rad(80))  -- evita a camera virar de cabeca pra baixo
+
+local function releaseRotation()
+    local h, prev = rotHum, rotPrev
+    rotHum, rotPrev = nil, nil
+    if h then pcall(function() if h.AutoRotate == false then h.AutoRotate = prev end end) end
+end
+
+local function applyCamera(point, a)
     local c = camera()
     if not c then return end
+    -- outro sistema (Noli Void Rush) esta dirigindo a camera: nao disputa
+    if Combat.cameraHold and os.clock() - Combat.cameraHold < 0.1 then return end
     local pos = c.CFrame.Position
-    if (point - pos).Magnitude < 0.05 then return end
-    local goal = CFrame.lookAt(pos, point)
+    local d = point - pos
+    if d.Magnitude < 0.5 then return end
+    local focus = c.Focus
+    if focus and (point - focus.Position).Magnitude < 2.5 then return end -- alvo colado: nao gira 180
+    local u = d.Unit
+    if math.abs(u.Y) > MAX_Y then
+        local h = math.sqrt(u.X * u.X + u.Z * u.Z)
+        if h < 1e-4 then return end
+        local k = math.sqrt(1 - MAX_Y * MAX_Y) / h
+        u = Vector3.new(u.X * k, math.sign(u.Y) * MAX_Y, u.Z * k)
+    end
+    local goal = CFrame.lookAt(pos, pos + u)
     c.CFrame = (a >= 1) and goal or c.CFrame:Lerp(goal, a)
 end
 
-local function lookChar(root, point, a)
+local function applyChar(root, point, a)
+    if not root.Parent or root.Anchored then return false end
+    if Combat.charHold and os.clock() - Combat.charHold < 0.1 then return false end
+    local hum = root.Parent:FindFirstChildOfClass("Humanoid")
+    if hum and (hum.Health <= 0 or hum.PlatformStand) then return false end
     local rp = root.Position
     local flat = Vector3.new(point.X - rp.X, 0, point.Z - rp.Z)
-    if flat.Magnitude < 0.05 then return end
+    if flat.Magnitude < 0.05 then return false end
+    if hum and hum ~= rotHum then
+        releaseRotation()
+        if hum.AutoRotate then rotHum, rotPrev = hum, true hum.AutoRotate = false end
+    elseif hum and hum.AutoRotate then
+        hum.AutoRotate = false      -- o jogo religou: segura enquanto a mira estiver ativa
+    end
     local goal = CFrame.lookAt(rp, rp + flat)
     if a >= 1 then
         root.CFrame = goal
     else
         root.CFrame = CFrame.new(rp) * root.CFrame.Rotation:Lerp(goal.Rotation, a)
     end
+    return true
+end
+
+local function request(slot, req)
+    local cur = frame[slot]
+    if not cur or frame.prio >= cur.prio then req.prio = frame.prio frame[slot] = req end
+end
+local function lookCamera(point, a)
+    if frame.active then request("cam", { point = point, a = a }) else applyCamera(point, a) end
+end
+local function lookChar(root, point, a)
+    if frame.active then request("char", { root = root, point = point, a = a }) else applyChar(root, point, a) end
 end
 
 function Combat.aim(mode, point, a, root)
@@ -1035,10 +1081,14 @@ local function renderStep(dt)
         jobsDirty = false
         table.clear(jobList)
         for _, j in pairs(jobs) do jobList[#jobList + 1] = j end
+        table.sort(jobList, function(a, b) return a.seq < b.seq end)
     end
+    frame.active, frame.cam, frame.char = true, nil, nil
     for i = 1, #jobList do
         local j = jobList[i]
         if jobs[j.name] == j then
+            -- habilidades em uso mandam na mira; o Aim Assist volta quando elas acabam
+            frame.prio = (j.name == "Manual") and 1 or 2
             local ok, e = pcall(j.fn, dt)
             if ok then
                 j.fails = 0
@@ -1048,11 +1098,25 @@ local function renderStep(dt)
                 if j.fails >= 5 then
                     jobs[j.name] = nil
                     jobsDirty = true
+                    if F[j.name] and S.On[j.name] then Combat.toggle(j.name, false) end  -- botao acompanha
                     Combat.say(j.name .. ": desligado por erros repetidos")
                 end
             end
         end
     end
+    frame.active = false
+    local cam, char = frame.cam, frame.char
+    local turned = false
+    if char then
+        local ok, r = pcall(applyChar, char.root, char.point, char.a)
+        turned = ok and r == true
+        if not ok then Combat.err("aim", r) end
+    end
+    if cam then
+        local ok, e = pcall(applyCamera, cam.point, cam.a)
+        if not ok then Combat.err("aim", e) end
+    end
+    if not turned then releaseRotation() end
 end
 
 local function ensureBound()
@@ -1071,11 +1135,14 @@ local function maybeUnbind()
         bound = false
         pcall(function() RunService:UnbindFromRenderStep(BIND) end)
         if rsConn then rsConn:Disconnect() rsConn = nil end
+        if not frame.active then releaseRotation() end
     end
 end
 
+local jobSeq = 0
 function Combat.addJob(name, fn)
-    jobs[name] = { name = name, fn = fn, fails = 0 }
+    jobSeq = jobSeq + 1
+    jobs[name] = { name = name, fn = fn, fails = 0, seq = jobSeq }
     jobsDirty = true
     ensureBound()
 end
@@ -1153,6 +1220,7 @@ local function initEvents()
     if initDone then return end
     initDone = true
     VXC(lp.CharacterAdded, function(ch)
+        releaseRotation()
         task.spawn(rewireAnim)
         for key, fn in pairs(charWatch) do
             task.spawn(function()
@@ -1417,30 +1485,52 @@ end
 -- RECURSO: Aim Assist (manual)
 ----------------------------------------------------------------
 do
-    local cur
+    local cur, hiddenAt
+    -- devolve a parte e a pontuacao (menor = melhor); "hidden" = so esta atras de parede
     local function valid(m, fname, origin)
         if typeof(m) ~= "Instance" or not m.Parent or m.Parent.Name ~= fname then return nil end
         if not alive(m) then return nil end
         local part = Combat.partOf(m, S.ManualPart)
         if not part then return nil end
-        if (part.Position - origin).Magnitude > S.ManualDist then return nil end
-        if S.ManualWall and not Combat.visible(part) then return nil end
-        return part
+        local score = (part.Position - origin).Magnitude
+        if score > S.ManualDist then return nil end
+        if S.ManualFov > 0 then
+            local c = camera()
+            local v, on = c:WorldToViewportPoint(part.Position)
+            if not on or v.Z <= 0 then return nil end
+            score = (Vector2.new(v.X, v.Y) - Vector2.new(c.ViewportSize.X / 2, c.ViewportSize.Y / 2)).Magnitude
+            if score > S.ManualFov and not S.ManualSticky then return nil end
+        end
+        if S.ManualWall and not Combat.visible(part) then return nil, nil, true end
+        return part, score
     end
     local function step(dt)
         local root = myRoot()
-        if not root or not camera() or not alive(lp.Character) then return end
+        if not root or not camera() or not alive(lp.Character) then cur = nil return end
         local fname = enemyFolderName(S.ManualTarget)
-        local part = cur and valid(cur, fname, root.Position)
+        local part, score, hidden
+        if cur then part, score, hidden = valid(cur, fname, root.Position) end
+        if hidden and S.ManualSticky then
+            -- alvo travado passou atras de algo: espera um pouco sem mirar atraves da parede
+            hiddenAt = hiddenAt or os.clock()
+            if os.clock() - hiddenAt < 0.35 then return end
+        else
+            hiddenAt = nil
+        end
         if not part or not S.ManualSticky then
-            local m, p = Combat.pick({
+            local m, p, best = Combat.pick({
                 folder = fname, part = S.ManualPart, origin = root.Position,
                 maxDist = S.ManualDist,
                 fov = S.ManualFov > 0 and S.ManualFov or nil,
                 screen = S.ManualFov > 0,
                 wall = S.ManualWall,
             })
-            if m then cur, part = m, p else cur, part = nil, nil end
+            if not m then
+                cur, part = nil, nil
+            elseif not part or (m ~= cur and best < score * 0.8 - 2) then
+                -- so troca quando o novo alvo e claramente melhor (evita ficar alternando)
+                cur, part, hiddenAt = m, p, nil
+            end
         end
         if not part then return end
         local point = Combat.predict(part, S.ManualLead, { ping = S.ManualPing })
@@ -1448,7 +1538,7 @@ do
     end
     F.Manual = {
         start = function() Combat.addJob("Manual", step) end,
-        stop = function() Combat.removeJob("Manual") cur = nil end,
+        stop = function() Combat.removeJob("Manual") cur, hiddenAt = nil, nil end,
     }
 end
 
@@ -1922,18 +2012,26 @@ do
                 local mine = {}
                 token = mine
                 local t0 = os.clock()
+                local c1, c2, last
                 local function done()
+                    if c1 then c1:Disconnect() c2:Disconnect() c1, c2 = nil, nil end
                     if token == mine then Combat.removeJob("Plasma") end
                 end
-                VXC(track.Stopped, done)
-                VXC(track.Ended, done)
+                c1 = VXC(track.Stopped, done)
+                c2 = VXC(track.Ended, done)
                 Combat.addJob("Plasma", function()
                     local root = myRoot()
                     if not root or token ~= mine or os.clock() - t0 > 12 then
+                        done()
                         Combat.removeJob("Plasma")
                         return
                     end
                     local tr = pickTarget(root)
+                    if last and tr ~= last and last.Parent and alive(last.Parent) and Combat.visible(last, root.Position)
+                        and (not tr or (tr.Position - root.Position).Magnitude > (last.Position - root.Position).Magnitude * 0.75) then
+                        tr = last
+                    end
+                    last = tr
                     if not tr then return end
                     local c = camera()
                     local dist = (tr.Position - c.CFrame.Position).Magnitude
@@ -2011,12 +2109,6 @@ do
         end)
         return ids
     end
-    local rotHum = nil -- humanoid com AutoRotate desligado durante a mira
-    local function giveRotation()
-        local h = rotHum
-        rotHum = nil
-        if h then pcall(function() h.AutoRotate = true end) end
-    end
     F.Chance = {
         start = function()
             local ids = collectIds()
@@ -2028,7 +2120,6 @@ do
                 Combat.addJob("Chance", function(dt)
                     local root = myRoot()
                     if not root or os.clock() >= untilT then
-                        giveRotation()
                         Combat.removeJob("Chance")
                         return
                     end
@@ -2046,19 +2137,12 @@ do
                     local d = (part.Position - root.Position).Magnitude
                     local t = math.min(d * 0.0139, 0.45) * (S.ChanceLead / 100)
                     local point = part.Position + vel * t
-                    if S.ChanceMode ~= "Camera" and not rotHum then
-                        local mine = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
-                        if mine and mine.AutoRotate then
-                            rotHum = mine
-                            mine.AutoRotate = false
-                        end
-                    end
                     Combat.aim(S.ChanceMode, point, alphaS(S.ChanceStrength, dt), root)
                 end)
             end)
             return true
         end,
-        stop = function() Combat.offAnim("Chance") Combat.removeJob("Chance") giveRotation() end,
+        stop = function() Combat.offAnim("Chance") Combat.removeJob("Chance") end,
     }
 end
 
@@ -2088,15 +2172,13 @@ do
             charging = true
             local _, part = Combat.pick({ folder = "Killers", part = "Root", origin = root.Position })
             if part then
-                hum.AutoRotate = true
                 local goal = Vector3.new(part.Position.X, root.Position.Y, part.Position.Z)
-                root.CFrame = CFrame.new(root.Position, goal)
+                lookChar(root, goal, 1)
                 local dir = goal - root.Position
                 if dir.Magnitude > 0.05 then hum:Move(dir.Unit) end
             end
         elseif charging then
             charging = false
-            hum.AutoRotate = true
             hum:Move(Vector3.zero)
         end
     end
@@ -2105,7 +2187,7 @@ do
         stop = function()
             Combat.removeJob("GuestCharge")
             local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
-            if charging and hum then hum.AutoRotate = true hum:Move(Vector3.zero) end
+            if charging and hum then hum:Move(Vector3.zero) end
             charging = false
         end,
     }
@@ -2204,7 +2286,8 @@ F.JohnDoe = abilityFeature("JohnDoe", { "Assets", "Killers", "JohnDoe", "Behavio
         local a = alphaS(S.JohnStrength, dt)
         if S.JohnSpin then
             if left > 0.15 then
-                r.CFrame = r.CFrame * CFrame.Angles(0, math.rad(S.JohnSpinSpeed * dt * 60), 0)
+                local spun = r.CFrame * CFrame.Angles(0, math.rad(S.JohnSpinSpeed * dt * 60), 0)
+                lookChar(r, r.Position + spun.LookVector * 5, 1)
             else
                 lookChar(r, aimP, math.min(1, a * 2))
             end
@@ -11712,7 +11795,7 @@ Killer.__mods[#Killer.__mods + 1] = function(SV)
     ------------------------------------------------------------------
     -- Auto M1
     ------------------------------------------------------------------
-    local m1Conn, aimConn
+    local m1Conn
     local lastAtk = 0
     local lockTarget, lockUntil = nil, 0
 
@@ -11731,10 +11814,12 @@ Killer.__mods[#Killer.__mods + 1] = function(SV)
         return best
     end
 
-    local function aimStep()
+    local function aimStep(dt)
         if not SV.S.atk_autolock then return end
         local now = os.clock()
         if now >= lockUntil or not lockTarget or not lockTarget.Parent then return end
+        local th = lockTarget.Parent:FindFirstChildOfClass("Humanoid")
+        if th and th.Health <= 0 then lockTarget = nil return end
         local ch = lp.Character
         local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
         if not hrp then return end
@@ -11744,16 +11829,9 @@ Killer.__mods[#Killer.__mods + 1] = function(SV)
         local aim = lockTarget.Position + vel * (tonumber(SV.S.atk_pred) or 0) + noise
         local sm = math.clamp(tonumber(SV.S.atk_smooth) or 0.05, 0.01, 1)
         local m = SV.S.atk_method
-        if m == "Character" or m == "Ambos" then
-            local goal = CFrame.lookAt(hrp.Position, Vector3.new(aim.X, hrp.Position.Y, aim.Z))
-            hrp.CFrame = hrp.CFrame:Lerp(goal, sm)
-        end
-        if m == "Camera" or m == "Ambos" then
-            local cam = WS.CurrentCamera
-            if cam then
-                cam.CFrame = cam.CFrame:Lerp(CFrame.lookAt(cam.CFrame.Position, aim), sm)
-            end
-        end
+        local mode = (m == "Ambos" and "Both") or m
+        -- mesma forca de antes a 60 FPS, agora igual em qualquer FPS
+        Combat.aim(mode, aim, Combat.alphaS(sm * 100, dt), hrp)
     end
 
     local function m1Step()
@@ -11860,14 +11938,11 @@ Killer.__mods[#Killer.__mods + 1] = function(SV)
                         local ok, e = pcall(m1Step)
                         if not ok then SV.err("Ataque", e) end
                     end)
-                    aimConn = VXC(RunService.RenderStepped, function()
-                        local ok, e = pcall(aimStep)
-                        if not ok then SV.err("Ataque", e) end
-                    end)
+                    Combat.addJob("SlasherLock", aimStep)
                 end,
                 stop = function()
                     if m1Conn then m1Conn:Disconnect() m1Conn = nil end
-                    if aimConn then aimConn:Disconnect() aimConn = nil end
+                    Combat.removeJob("SlasherLock")
                     lockTarget, lockUntil = nil, 0
                 end,
             },
@@ -12919,6 +12994,7 @@ Killer.__mods[#Killer.__mods + 1] = function(SV)
             return math.acos(math.clamp(f.Unit:Dot(d), -1, 1))
         end
         local function lockCam(d)
+            Combat.cameraHold = os.clock()
             local lv = cam.CFrame.LookVector
             local dot = math.clamp(lv.X * d.X + lv.Z * d.Z, -1, 1)
             if math.acos(dot) > ANG_EPS then
@@ -12945,6 +13021,7 @@ Killer.__mods[#Killer.__mods + 1] = function(SV)
                 end
             end
         else -- Dashing
+            Combat.charHold = os.clock()
             if not N.dashed then
                 N.dashed = true
                 N.active = true
@@ -13954,6 +14031,7 @@ Killer.__mods[#Killer.__mods + 1] = function(SV)
     local function face(me, hum, snap)
         local dir = lockRoot and faceDir(me, lockRoot)
         if not dir then return end
+        if Combat then Combat.charHold = os.clock() end
         if hum.AutoRotate then hum.AutoRotate, rotHum = false, hum end
         local goal = CFrame.lookAlong(me.Position, dir)
         me.CFrame = snap and goal or me.CFrame:Lerp(goal, 0.8)
