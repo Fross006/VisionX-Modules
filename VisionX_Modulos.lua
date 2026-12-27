@@ -2871,6 +2871,21 @@ local function newFrame(parent, props)
     return f
 end
 
+-- objetos de vida curta saem das listas de limpeza do menu (senao ficam presos na memoria)
+local function untrack(list, obj)
+    if not list then return end
+    for i = #list, 1, -1 do
+        if list[i] == obj then table.remove(list, i) break end
+    end
+end
+local function removeLine(e)
+    local line = e.line
+    if not line then return end
+    e.line = nil
+    pcall(function() line:Remove() end)
+    untrack(VXSession and VXSession.drawings, line)
+end
+
 local function destroyEntry(inst)
     local e = entries[inst]
     if not e then return end
@@ -2879,7 +2894,7 @@ local function destroyEntry(inst)
     if e.hl then pcall(function() e.hl:Destroy() end) end
     if e.box then pcall(function() e.box:Destroy() end) end
     if e.label then pcall(function() e.label:Destroy() end) end
-    if e.line then pcall(function() e.line:Remove() end) end
+    removeLine(e)
 end
 
 local function buildEntry(inst, kind, root)
@@ -2889,7 +2904,7 @@ local function buildEntry(inst, kind, root)
     local e = { kind = kind, root = root }
 
     -- o Highlight so e criado (em applyEntry) quando vai aparecer: desligado tambem ocupa vaga no Roblox
-    local box = VXI("BillboardGui")
+    local box = Instance.new("BillboardGui")
     box.Name = "B"
     box.AlwaysOnTop = true
     box.LightInfluence = 0
@@ -2923,7 +2938,7 @@ local function buildEntry(inst, kind, root)
         if i % 2 == 1 then f.Size = UDim2.new(L, 0, 0, 2) else f.Size = UDim2.new(0, 2, T, 0) end
     end
 
-    local label = VXI("BillboardGui")
+    local label = Instance.new("BillboardGui")
     label.Name = "L"
     label.AlwaysOnTop = true
     label.LightInfluence = 0
@@ -3368,7 +3383,7 @@ local function applyEntry(inst, e, showEsp, dist)
         else
             local cont = not hl and getContainer()
             if cont then
-                hl = VXI("Highlight")
+                hl = Instance.new("Highlight")
                 hl.Name = "H"
                 hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
                 hl.FillTransparency = 1
@@ -3383,6 +3398,8 @@ local function applyEntry(inst, e, showEsp, dist)
             local want = inst:IsA("Model") and inst or e.root
             if hl.Adornee ~= want then hl.Adornee = want end
             if hl.OutlineColor ~= color then hl.OutlineColor = color end
+            if hl.OutlineTransparency ~= 0 then hl.OutlineTransparency = 0 end
+            if hl.DepthMode ~= Enum.HighlightDepthMode.AlwaysOnTop then hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop end
             if hl.FillColor ~= color then hl.FillColor = color end
             local ft = (mode == "Chams") and S.FillTrans or 1
             if math.abs(hl.FillTransparency - ft) > 0.002 then hl.FillTransparency = ft end
@@ -3395,7 +3412,8 @@ local function applyEntry(inst, e, showEsp, dist)
         local cantos = (mode == "Cantos")
         if e.frame.Visible == cantos then e.frame.Visible = not cantos end
         if e.corners.Visible ~= cantos then e.corners.Visible = cantos end
-        if e.stroke.Color ~= color then
+        if e.stroke.Color ~= color or e.boxColor ~= color then
+            e.boxColor = color
             e.stroke.Color = color
             for _, f in ipairs(e.cornerParts) do f.BackgroundColor3 = color end
         end
@@ -3571,11 +3589,27 @@ local function scanMinionsObjects(ing)
     return out
 end
 
-local function restoreShadows()
-    for p, v in pairs(shadowOrig) do
-        if p.Parent then pcall(function() p.Transparency = v.t end) end
-        shadowOrig[p] = nil
+-- devolve so o que o ESP ainda controla: se o jogo mudou a transparencia depois, o valor dele fica
+local function restoreShadow(p, v)
+    if v.wrote then
+        pcall(function() if p.Transparency == 0 then p.Transparency = v.t end end)
     end
+    shadowOrig[p] = nil
+end
+local function revealShadow(p, cat)
+    local v = shadowOrig[p]
+    if not v then v = { cat = cat } shadowOrig[p] = v end
+    local cur = p.Transparency
+    if cur > 0.05 then
+        v.t, v.wrote = cur, true       -- ultimo valor que o jogo quis
+        p.Transparency = 0
+    elseif cur ~= 0 then
+        v.wrote = false                -- o jogo ja deixou visivel: nada a devolver
+    end
+end
+
+local function restoreShadows()
+    for p, v in pairs(shadowOrig) do restoreShadow(p, v) end
     mmCache, mmScanAt = {}, 0
 end
 
@@ -3651,6 +3685,14 @@ end
 local function wanted()
     -- inst -> { kind, esp = bool }
     local list = {}
+    local failed = {}       -- categorias que deram erro neste ciclo: mantem o que ja estava na tela
+    local function section(kind, fn)
+        local ok, er = pcall(fn)
+        if not ok then
+            failed[kind] = true
+            Visuals.err("ESP " .. kind, er)
+        end
+    end
     local pf = playersFolder()
     local function addTeam(folderName, kind)
         local fol = pf and pf:FindFirstChild(folderName)
@@ -3667,8 +3709,8 @@ local function wanted()
             end
         end
     end
-    addTeam("Survivors", "Survivor")
-    addTeam("Killers", "Killer")
+    section("Survivor", function() addTeam("Survivors", "Survivor") end)
+    section("Killer", function() addTeam("Killers", "Killer") end)
 
     -- Lobby: enquanto ninguem esta nas pastas Survivors/Killers (partida nao comecou),
     -- mostra os outros jogadores onde quer que o personagem esteja
@@ -3697,30 +3739,34 @@ local function wanted()
 
     local map, ing = ingameMap()
     if S.On.GenESP and map then
-        refreshGenNet()
-        for _, g in ipairs(map:GetChildren()) do
-            if g.Name == "Generator" or g.Name == "FakeGenerator" then
-                list[g] = { kind = "Generator", esp = true }
+        section("Generator", function()
+            for _, g in ipairs(map:GetChildren()) do
+                if g.Name == "Generator" or g.Name == "FakeGenerator" then
+                    list[g] = { kind = "Generator", esp = true }
+                end
             end
-        end
+            refreshGenNet()
+        end)
     end
     if S.On.GiftESP and map then
-        collectGifts(map, list)
+        section("Gift", function() collectGifts(map, list) end)
     end
     if S.On.ItemESP and ing then
-        itemSync(ing, pf)
-        local now = os.clock()
-        for it in pairs(itemSet) do
-            if it.Parent and it:IsDescendantOf(ing) then
-                if S.ItemShow[it.Name] and itemRealCached(it, now) then list[it] = { kind = "Item", esp = true } end
-            else
-                itemSet[it] = nil
+        section("Item", function()
+            itemSync(ing, pf)
+            local now = os.clock()
+            for it in pairs(itemSet) do
+                if it.Parent and it:IsDescendantOf(ing) then
+                    if S.ItemShow[it.Name] and itemRealCached(it, now) then list[it] = { kind = "Item", esp = true } end
+                else
+                    itemSet[it] = nil
+                end
             end
-        end
+        end)
     elseif itemBound then
         itemStop()
     end
-    if ing then
+    if ing then section("Minion", function()
         local wantM, wantO = S.On.MinionESP == true, S.On.ObjectESP == true
         if wantM or wantO then
             local now = os.clock()
@@ -3739,8 +3785,7 @@ local function wanted()
                     elseif wantO and S.ObjShow[r.cat] then
                         -- sombras e trail ficam invisiveis no jogo: deixa visivel enquanto o ESP delas estiver ligado
                         if r.cat == "Shadow" or r.cat == "Trail" then
-                            if shadowOrig[inst] == nil then shadowOrig[inst] = { t = inst.Transparency, cat = r.cat } end
-                            if inst.Transparency > 0.05 then inst.Transparency = 0 end
+                            revealShadow(inst, r.cat)
                         end
                         list[inst] = { kind = "Object", esp = true, cat = r.cat, catLabel = r.label }
                     end
@@ -3749,26 +3794,31 @@ local function wanted()
         else
             mmCache, mmScanAt = {}, 0
         end
-    end
+    end) end
     -- devolve a transparencia de sombras/trail quando o ESP deles desliga
     if next(shadowOrig) ~= nil then
         for p, v in pairs(shadowOrig) do
             if not (S.On.ObjectESP and S.ObjShow[v.cat]) then
-                if p.Parent then pcall(function() p.Transparency = v.t end) end
-                shadowOrig[p] = nil
+                restoreShadow(p, v)
             end
         end
     end
-    return list
+    if failed.Minion then failed.Object = true end
+    return list, failed
 end
 
 local HL_PRI = { Killer = 1, Survivor = 2, Generator = 3, Minion = 4, Item = 5, Object = 6, Gift = 7 }
 local HL_MAX = 28   -- limite do Roblox: ~31 Highlights ao mesmo tempo (sobra margem para outros recursos)
 
+local espGen = 0    -- muda ao desligar: ciclo que ficou esperando (require) nao recria nada
+
 local function reconcile()
-    local want = wanted()
-    for inst in pairs(entries) do
-        if not want[inst] or not inst.Parent then destroyEntry(inst) end
+    local gen = espGen
+    local want, failed = wanted()
+    if gen ~= espGen then return end
+    for inst, e in pairs(entries) do
+        local keep = want[inst] ~= nil or (failed[e.kind] and S.On[KIND[e.kind].feature])
+        if not keep or not inst.Parent then destroyEntry(inst) end
     end
     local pos = myPos()
     local cont = getContainer()
@@ -3776,12 +3826,23 @@ local function reconcile()
     for inst, w in pairs(want) do
         local e = entries[inst]
         local root = rootOf(inst)
-        if root then
-            -- refaz a entrada se a raiz mudou ou se o contorno/caixa/texto foram removidos do lugar
-            if e and (e.root ~= root
-                or (cont and (e.box.Parent ~= cont or e.label.Parent ~= cont or (e.hl and e.hl.Parent ~= cont)))) then
+        if not root then
+            -- sem peca (streaming): solta o contorno e a vaga; volta quando a peca voltar
+            destroyEntry(inst)
+        else
+            -- caixa/texto removidos do lugar: refaz. So o contorno removido: recria so ele
+            if e and cont and (e.box.Parent ~= cont or e.label.Parent ~= cont) then
                 destroyEntry(inst)
                 e = nil
+            end
+            if e then
+                if e.hl and cont and e.hl.Parent ~= cont then
+                    pcall(e.hl.Destroy, e.hl)
+                    e.hl = nil
+                end
+                e.root = root   -- raiz nova: troca o alvo sem destruir nada
+                if e.box.Adornee ~= root then e.box.Adornee = root end
+                if e.label.Adornee ~= root then e.label.Adornee = root end
             end
             if not e then
                 e = buildEntry(inst, w.kind, root)
@@ -3802,7 +3863,8 @@ local function reconcile()
     table.sort(list, function(a, b)
         local pa, pb = HL_PRI[a.e.kind] or 9, HL_PRI[b.e.kind] or 9
         if pa ~= pb then return pa < pb end
-        return a.dist < b.dist
+        -- quem ja tem contorno ganha 4 studs de folga: evita piscar no limite das vagas
+        return a.dist - (a.e.hl and 4 or 0) < b.dist - (b.e.hl and 4 or 0)
     end)
     local used = 0
     for _, r in ipairs(list) do
@@ -3844,6 +3906,7 @@ local function startEsp()
 end
 
 local function stopEsp()
+    espGen = espGen + 1
     if espConn then espConn:Disconnect() espConn = nil end
     for inst in pairs(entries) do destroyEntry(inst) end
     itemStop()
@@ -3924,7 +3987,7 @@ end
 
 local function removeLines()
     for _, e in pairs(entries) do
-        if e.line then pcall(function() e.line:Remove() end) e.line = nil end
+        removeLine(e)
     end
 end
 
@@ -4011,14 +4074,18 @@ local function lgDisable(feat)
     for prop in pairs(def.props) do
         local orig = LG.Orig[prop]
         if orig ~= nil then
-            pcall(function() Lighting[prop] = orig end)
+            pcall(function()
+                if same(Lighting[prop], def.props[prop]) then Lighting[prop] = orig end
+            end)
             LG.Orig[prop] = nil
         end
     end
     if def.atm then
         for atm, store in pairs(LG.Atm) do
             if atm.Parent then
-                for prop, v in pairs(store) do pcall(function() atm[prop] = v end) end
+                for prop, v in pairs(store) do
+                    pcall(function() if same(atm[prop], def.atm[prop]) then atm[prop] = v end end)
+                end
             end
         end
         LG.Atm = {}
@@ -4034,11 +4101,23 @@ end
 local camName = "VisionXCamera"
 local camBound = false
 local origFov, origZoom
+local setFov, setZoom     -- ultimo valor escrito pelo VisionX
+local function near(a, b) return a ~= nil and b ~= nil and math.abs(a - b) < 0.01 end
 local function camStep()
     local cam = currentCamera()
-    if S.On.FovChanger and cam then cam.FieldOfView = S.Fov end
+    if S.On.FovChanger and cam then
+        local cur = cam.FieldOfView
+        if not near(cur, setFov) and not near(cur, S.Fov) then origFov = cur end
+        cam.FieldOfView = S.Fov
+        setFov = S.Fov
+    end
     if S.On.ZoomUnlock then
-        pcall(function() lp.CameraMaxZoomDistance = S.Zoom end)
+        pcall(function()
+            local cur = lp.CameraMaxZoomDistance
+            if not near(cur, setZoom) and not near(cur, S.Zoom) then origZoom = cur end
+            lp.CameraMaxZoomDistance = S.Zoom
+            setZoom = S.Zoom
+        end)
     end
 end
 local function camSync()
@@ -4132,9 +4211,19 @@ end
 -- Projectile ESP: desenha a linha da trajetoria de cada projetil em voo (balas, tiros de killers)
 do
     local ProjConn, ProjMap = nil, {}
+    local function dropPart(part, box)
+        local objs = VXSession and VXSession.objs
+        for _, o in ipairs({ box, part }) do
+            pcall(function() o:Destroy() end)
+            if objs then
+                local i = table.find(objs, o)
+                if i then table.remove(objs, i) end
+            end
+        end
+    end
     local function projClean()
         for _, e in pairs(ProjMap) do
-            if type(e) == "table" and e.Part then pcall(function() e.Part:Destroy() end) end
+            if type(e) == "table" and e.Part then dropPart(e.Part, e.Box) end
         end
         table.clear(ProjMap)
     end
@@ -4213,7 +4302,7 @@ do
                         local p = list[id]
                         local part = e.Part
                         if not p or p.Running == false or e.Age >= life then
-                            if part then pcall(function() part:Destroy() end) end
+                            if part then dropPart(part, e.Box) end
                             ProjMap[id] = p and "Expired" or nil
                         else
                             local pos
@@ -4237,7 +4326,7 @@ do
                                     part.Color = c
                                     if e.Box then e.Box.Color3 = c end
                                 else
-                                    part:Destroy()
+                                    dropPart(part, e.Box)
                                     ProjMap[id] = "Expired"
                                 end
                             end
@@ -4366,7 +4455,7 @@ if aD<0.01 then destroyVisual(aA);return end
 if aA.Part and aA.Part.Parent and aA.From==aB and aA.To==aC then return end
 aA.From,aA.To=aB,aC
 if not aA.Part then
-local aE=VXI("Part")
+local aE=Instance.new("Part")
 aE.Name="EstimatedWindup"
 aE.Anchored=true
 aE.CanCollide=false
@@ -4375,7 +4464,7 @@ aE.CanTouch=false
 aE.CastShadow=false
 aE.Transparency=1
 aE.Parent=ap
-local aF=VXI("BoxHandleAdornment")
+local aF=Instance.new("BoxHandleAdornment")
 aF.Name="ApproximateDirection"
 aF.Adornee=aE
 aF.AlwaysOnTop=true
@@ -4880,8 +4969,8 @@ F.FovChanger = {
     stop = function()
         camSync()
         local cam = currentCamera()
-        if cam and origFov then cam.FieldOfView = origFov end
-        origFov = nil
+        if cam and origFov and near(cam.FieldOfView, setFov) then cam.FieldOfView = origFov end
+        origFov, setFov = nil, nil
     end,
 }
 
@@ -4895,8 +4984,12 @@ F.ZoomUnlock = {
     end,
     stop = function()
         camSync()
-        if origZoom then pcall(function() lp.CameraMaxZoomDistance = origZoom end) end
-        origZoom = nil
+        if origZoom then
+            pcall(function()
+                if near(lp.CameraMaxZoomDistance, setZoom) then lp.CameraMaxZoomDistance = origZoom end
+            end)
+        end
+        origZoom, setZoom = nil, nil
     end,
 }
 
