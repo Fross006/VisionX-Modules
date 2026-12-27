@@ -10781,14 +10781,73 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
         stop = function() clear("fakegen") end,
     }
 
-    F.AntiFakeNoli = {
-        start = function()
-            return ingameWatch("fakenoli", true, function(o)
-                return o.Name == "Fake Noli" or o.Name == "FakeNoli"
-            end)
-        end,
-        stop = function() clear("fakenoli") end,
-    }
+    -- Anti Fake Noli: esconde o clone falso do Noli (em qualquer lugar do workspace) e
+    -- devolve tudo ao lugar original quando desativa.
+    F.AntiFakeNoli = (function()
+        local hidden = {}   -- [instancia] = pai original
+        local function norm(n) return (string.lower(n):gsub("[%s_%-%.]", "")) end
+        local function ownedByPlayer(m)
+            if m == lp.Character then return true end
+            local ok, pl = pcall(Players.GetPlayerFromCharacter, Players, m)
+            return ok and pl ~= nil
+        end
+        local function isFake(o)
+            if not o:IsA("Model") or hidden[o] then return false end
+            local n = norm(o.Name)
+            if n:find("fake", 1, true) and n:find("noli", 1, true) then return true end
+            if o:GetAttribute("Fake") == true or o:GetAttribute("IsFake") == true then
+                if n:find("noli", 1, true) then return true end
+            end
+            -- boneco do Noli que nao pertence a nenhum jogador = clone
+            if n:find("noli", 1, true)
+                and (o:FindFirstChildOfClass("Humanoid") or o:FindFirstChild("HumanoidRootPart"))
+                and not ownedByPlayer(o) then
+                return true
+            end
+            return false
+        end
+        local function hide(o)
+            if hidden[o] or not o.Parent then return end
+            hidden[o] = o.Parent
+            pcall(function() o.Parent = nil end)
+        end
+        local function check(o, delay)
+            if delay then task.wait(delay) end
+            if o and o.Parent and isFake(o) then hide(o) end
+        end
+        local function sweep()
+            for _, o in ipairs(WS:GetDescendants()) do
+                if o:IsA("Model") and isFake(o) then hide(o) end
+            end
+        end
+        return {
+            start = function()
+                sweep()
+                local p = pool("fakenoli")
+                p[#p + 1] = hook(WS, "DescendantAdded", function(o)
+                    if o:IsA("Model") then task.spawn(check, o, 0.35) end
+                end)
+                -- garantia: re-varre de tempos em tempos (cobre clones que mudam de nome/pai)
+                local alive = true
+                p[#p + 1] = { Disconnect = function() alive = false end }
+                task.spawn(function()
+                    while alive do
+                        task.wait(1.5)
+                        if alive then pcall(sweep) end
+                    end
+                end)
+            end,
+            stop = function()
+                clear("fakenoli")
+                for o, parent in pairs(hidden) do
+                    pcall(function()
+                        if parent and parent.Parent then o.Parent = parent end
+                    end)
+                end
+                hidden = {}
+            end,
+        }
+    end)()
 
     F.AntiClone007 = {
         start = function()
