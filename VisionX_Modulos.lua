@@ -1470,7 +1470,7 @@ do
         local sel = S.SilentSel
         local name = charName()
         local po = { ping = S.SilentPing }
-        if (isJane() and sel["Crystal Pitch"]) or (name == "Dusekkar" and sel["Plasma Beam"]) then
+        if name == "Dusekkar" and sel["Plasma Beam"] then
             local _, part = Combat.pick({ folder = "Killers", part = "Root", origin = root.Position })
             if part then return Combat.predict(part, S.SilentLead, po) end
             return nil
@@ -1495,6 +1495,272 @@ do
         return nil
     end
 
+    -- Jane Doe: Silent Aim do Crystal Pitch (responde GetMousePosition / GetCameraCF do jogo
+    -- com a mira balistica ja calculada). So isso: sem hatchet e sem mexer na carga do cristal.
+    local JaneSilent = (function()
+        local RunService = game:GetService("RunService")
+        local Stats = game:GetService("Stats")
+        local WS = game:GetService("Workspace")
+        local RSv = game:GetService("ReplicatedStorage")
+        local clock = os.clock
+        local clamp, min, max, abs, sqrt, atan2, cos = math.clamp, math.min, math.max, math.abs, math.sqrt, math.atan2, math.cos
+        local V3, V2, CF = Vector3.new, Vector2.new, CFrame.new
+        local Angles = CFrame.Angles
+        local ZERO = Vector3.zero
+
+        local GATE_NAME = "JaneDoe"
+        local RANGE, AIM_OFFSET = 600, -0.3
+        local SPEED, GRAVITY, PITCH_OFFSET = 250, 40, math.atan(1 / 3)
+        local SPEED_SQ = SPEED * SPEED
+        local SPEED_4 = SPEED_SQ * SPEED_SQ
+
+        local rayParams = RaycastParams.new()
+        rayParams.FilterType = Enum.RaycastFilterType.Exclude
+        rayParams.IgnoreWater = true
+
+        local motion = setmetatable({}, { __mode = "k" })
+        local cachedPing, lastPingAt = 0.05, 0
+        local remote, origInvoke
+        local hbConn
+        local token = 0
+        local installed = false
+
+        local function isJaneDoe(char)
+            return char ~= nil and (char.Name == GATE_NAME or char:GetAttribute("CharacterName") == GATE_NAME)
+        end
+
+        local function localContext()
+            local char = lp.Character
+            if not isJaneDoe(char) then return nil end
+            return char:FindFirstChild("HumanoidRootPart"), char
+        end
+
+        local function getSpawn(root)
+            local hum = root.Parent and root.Parent:FindFirstChildOfClass("Humanoid")
+            local hip = hum and hum.HipHeight or 1.35
+            return root.Position + V3(0, (hip + root.Size.Y * 0.5) * 0.5, 0)
+        end
+
+        local function getPing()
+            local now = clock()
+            if now - lastPingAt >= 0.25 then
+                lastPingAt = now
+                local ok, ms = pcall(function()
+                    return Stats.Network.ServerStatsItem["Data Ping"]:GetValue()
+                end)
+                if ok and type(ms) == "number" and ms == ms then
+                    cachedPing = clamp((ms * 0.001) * 0.55, 0.02, 0.35)
+                end
+            end
+            return cachedPing
+        end
+
+        local function eachKiller(char, visit)
+            local pf = WS:FindFirstChild("Players")
+            local folder = pf and pf:FindFirstChild("Killers")
+            if not folder then return end
+            for _, model in ipairs(folder:GetChildren()) do
+                if model ~= char and model:IsA("Model") then
+                    local root = model:FindFirstChild("HumanoidRootPart")
+                    local hum = model:FindFirstChildOfClass("Humanoid")
+                    if root and hum and hum.Health > 0 then visit(root, hum, model) end
+                end
+            end
+        end
+
+        local function sampleTarget(root, hum)
+            local pos = root.Position
+            local now = clock()
+            local state = hum:GetState()
+            local airborne = state == Enum.HumanoidStateType.Freefall or state == Enum.HumanoidStateType.Jumping
+            local asmVel = root.AssemblyLinearVelocity
+            local d = motion[root]
+            if not d then
+                motion[root] = { pos = pos, time = now, vel = asmVel, lastVel = asmVel, accel = ZERO, conf = 1.0, airborne = airborne }
+                return
+            end
+            local dt = now - d.time
+            if dt < 0.02 then return end
+
+            local rawVel = ((pos - d.pos) / dt):Lerp(asmVel, 0.35)
+            local prevFlat = V3(d.vel.X, 0, d.vel.Z)
+            local newFlat = V3(rawVel.X, 0, rawVel.Z)
+            if prevFlat.Magnitude > 2 and newFlat.Magnitude > 2 then
+                local dot = prevFlat.Unit:Dot(newFlat.Unit)
+                if dot < 0.15 then
+                    d.conf = min(d.conf, clamp((dot + 1) * 0.5, 0.25, 1))
+                    d.accel = d.accel * 0.25
+                else
+                    d.conf = min(1.0, d.conf + dt * 4.0)
+                end
+            else
+                d.conf = min(1.0, d.conf + dt * 4.0)
+            end
+
+            d.vel = d.vel:Lerp(rawVel, 0.35)
+            local rawAccel = (d.vel - d.lastVel) / dt
+            if rawAccel.Magnitude > 120 then rawAccel = rawAccel.Unit * 120 end
+            local w = airborne and 0.2 or 0.15
+            d.accel = d.accel:Lerp(V3(rawAccel.X * w, 0, rawAccel.Z * w), 0.28)
+            d.lastVel, d.pos, d.time, d.airborne = d.vel, pos, now, airborne
+        end
+
+        local function predictPos(root, leadTime, useOffset)
+            local t = clamp(leadTime, 0, 1.6)
+            local d = motion[root]
+            local base = useOffset and (root.Position + V3(0, AIM_OFFSET, 0)) or root.Position
+            local vel = d and d.vel or root.AssemblyLinearVelocity
+            local accel = d and d.accel or ZERO
+            local conf = d and d.conf or 1.0
+            local airborne = d and d.airborne or false
+
+            local et = t * conf
+            local halfEtSq = 0.5 * et * et
+            local hx = vel.X * et + accel.X * halfEtSq
+            local hz = vel.Z * et + accel.Z * halfEtSq
+            local vy = airborne and (vel.Y * t - 0.5 * WS.Gravity * t * t) or (vel.Y * et)
+            local pred = base + V3(hx, vy, hz)
+
+            local moveVec = pred - base
+            if moveVec.Magnitude > 1.0 then
+                rayParams.FilterDescendantsInstances = { lp.Character, root.Parent }
+                local hit = WS:Raycast(base, moveVec, rayParams)
+                if hit then pred = hit.Position - moveVec.Unit * 1.2 end
+            end
+            if pred.Y < base.Y - 3 then
+                rayParams.FilterDescendantsInstances = { lp.Character, root.Parent }
+                local floor = WS:Raycast(base, V3(0, -60, 0), rayParams)
+                if floor then pred = V3(pred.X, max(pred.Y, floor.Position.Y + 2.2), pred.Z) end
+            end
+            return pred
+        end
+
+        local function solveBallistics(targetRoot, spawn)
+            local ping = getPing()
+            local t = (targetRoot.Position - spawn).Magnitude / SPEED
+            local aimPos, angle = targetRoot.Position, 0
+            for _ = 1, 6 do
+                aimPos = predictPos(targetRoot, t + ping, true)
+                local delta = aimPos - spawn
+                local dx = sqrt(delta.X * delta.X + delta.Z * delta.Z)
+                local dy = delta.Y
+                local disc = SPEED_4 - GRAVITY * (GRAVITY * dx * dx + 2 * dy * SPEED_SQ)
+                if disc >= 0 and dx > 0.01 then
+                    angle = atan2(SPEED_SQ - sqrt(disc), GRAVITY * dx)
+                else
+                    angle = atan2(dy, max(dx, 0.01))
+                end
+                local newT = dx / (SPEED * max(cos(angle), 0.15))
+                if abs(newT - t) < 0.008 then break end
+                t = newT
+            end
+            return aimPos, angle
+        end
+
+        local function pickTarget(char, myRoot)
+            local cam = WS.CurrentCamera
+            if not cam then return nil end
+            local center = cam.ViewportSize * 0.5
+            local camPos = cam.CFrame.Position
+            local myPos = myRoot.Position
+            local best, bestScore
+            rayParams.FilterDescendantsInstances = { char }
+            eachKiller(char, function(root, _, model)
+                local pos = root.Position
+                local dist = (pos - myPos).Magnitude
+                if dist > RANGE then return end
+                local scr, onScreen = cam:WorldToViewportPoint(pos)
+                local score = (onScreen and (V2(scr.X, scr.Y) - center).Magnitude or 10000) + dist * 0.5
+                local hit = WS:Raycast(camPos, pos - camPos, rayParams)
+                if hit and not hit.Instance:IsDescendantOf(model) then score = score + 5000 end
+                if not bestScore or score < bestScore then best, bestScore = root, score end
+            end)
+            return best
+        end
+
+        local function answer(request)
+            local myRoot, char = localContext()
+            if not myRoot then return nil end
+            local target = pickTarget(char, myRoot)
+            if not target then return nil end
+            local spawn = getSpawn(myRoot)
+            local aimPos, angle = solveBallistics(target, spawn)
+            if request == "GetMousePosition" then return aimPos end
+            local cam = WS.CurrentCamera
+            if not cam then return nil end
+            local camPos = cam.CFrame.Position
+            local delta = aimPos - spawn
+            local flat = V3(delta.X, 0, delta.Z)
+            if flat.Magnitude < 0.01 then
+                return CF(camPos, camPos + V3(0, delta.Y >= 0 and 1 or -1, 0))
+            end
+            return CF(camPos, camPos + flat.Unit) * Angles(angle - PITCH_OFFSET, 0, 0)
+        end
+
+        local function invokeHandler(request, ...)
+            if installed and S.On.Silent and S.SilentSel["Crystal Pitch"] and isJaneDoe(lp.Character)
+                and (request == "GetMousePosition" or request == "GetCameraCF") then
+                local ok, res = pcall(answer, request)
+                if ok and res ~= nil then return res end
+            end
+            if type(origInvoke) == "function" then return origInvoke(request, ...) end
+        end
+
+        local J = {}
+
+        local function uninstall()
+            token = token + 1
+            installed = false
+            if hbConn then hbConn:Disconnect() hbConn = nil end
+            if remote and type(origInvoke) == "function" and typeof(getcallbackvalue) == "function" then
+                local okc, cur = pcall(getcallbackvalue, remote, "OnClientInvoke")
+                if okc and cur == invokeHandler then pcall(function() remote.OnClientInvoke = origInvoke end) end
+            end
+            origInvoke = nil
+        end
+
+        local function install()
+            if installed then return true end
+            if typeof(getcallbackvalue) ~= "function" then return false, "getcallbackvalue indisponivel neste executor" end
+            installed = true
+            token = token + 1
+            local my = token
+            hbConn = RunService.Heartbeat:Connect(function()
+                local myRoot, char = localContext()
+                if myRoot then eachKiller(char, sampleTarget) end
+            end)
+            task.spawn(function()
+                local ok, found = pcall(function()
+                    return RSv:WaitForChild("Modules", 10):WaitForChild("Network", 10)
+                        :WaitForChild("Network", 10):WaitForChild("RemoteFunction", 10)
+                end)
+                if not ok or not found or my ~= token then return end
+                remote = found
+                -- mantem o handler no lugar mesmo se o jogo registrar outro depois
+                while my == token do
+                    local okCb, cur = pcall(getcallbackvalue, remote, "OnClientInvoke")
+                    if okCb and type(cur) == "function" and cur ~= invokeHandler then
+                        origInvoke = cur
+                        remote.OnClientInvoke = invokeHandler
+                    end
+                    task.wait(1)
+                end
+            end)
+            return true
+        end
+
+        -- liga so quando o personagem e a Jane Doe e o Silent esta ligado
+        function J.sync()
+            if S.On.Silent and isJaneDoe(lp.Character) then
+                return install()
+            end
+            uninstall()
+            return true
+        end
+        function J.stop() uninstall() end
+        return J
+    end)()
+
     F.Silent = {
         start = function()
             local okMouse, msgMouse = Combat.ensureMouseHook()
@@ -1503,6 +1769,7 @@ do
             Combat.watchChar("Silent", function(ch)
                 if not S.On.Silent then return end
                 task.wait(1)
+                pcall(JaneSilent.sync)
                 if lp.Character == ch and charName() == "Dusekkar" then
                     Combat.ensureNetMouse()
                     task.delay(3, function()
@@ -1511,12 +1778,14 @@ do
                 end
             end)
             if lp.Character and charName() == "Dusekkar" then Combat.ensureNetMouse() end
+            pcall(JaneSilent.sync)
             if Combat.azureSilentStart then pcall(Combat.azureSilentStart) end
             if not okMouse then Combat.say("Silent: so Plasma Beam disponivel (" .. tostring(msgMouse) .. ")") end
             return true
         end,
         stop = function()
             Combat.unwatchChar("Silent")
+            pcall(JaneSilent.stop)
             if Combat.azureSilentStop then pcall(Combat.azureSilentStop) end
         end,
     }
