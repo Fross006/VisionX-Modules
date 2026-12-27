@@ -1568,58 +1568,74 @@ do
             end
         end
 
+        -- historico de posicoes: a velocidade vem do deslocamento real (a rede atualiza em
+        -- degraus, entao velocidade instantanea/suavizada erra principalmente de lado)
+        local RING = 20
         local function sampleTarget(root, hum)
-            local pos = root.Position
             local now = clock()
-            local state = hum:GetState()
-            local airborne = state == Enum.HumanoidStateType.Freefall or state == Enum.HumanoidStateType.Jumping
-            local asmVel = root.AssemblyLinearVelocity
             local d = motion[root]
             if not d then
-                motion[root] = { pos = pos, time = now, vel = asmVel, lastVel = asmVel, accel = ZERO, conf = 1.0, airborne = airborne }
-                return
+                d = { ts = {}, ps = {}, i = 0, n = 0 }
+                motion[root] = d
             end
-            local dt = now - d.time
-            if dt < 0.02 then return end
+            local last = d.ts[d.i]
+            if last and now - last < 0.012 then return end
+            d.i = d.i % RING + 1
+            d.ts[d.i], d.ps[d.i] = now, root.Position
+            d.n = min(d.n + 1, RING)
+            local state = hum:GetState()
+            d.airborne = state == Enum.HumanoidStateType.Freefall or state == Enum.HumanoidStateType.Jumping
+        end
 
-            local rawVel = ((pos - d.pos) / dt):Lerp(asmVel, 0.35)
-            local prevFlat = V3(d.vel.X, 0, d.vel.Z)
-            local newFlat = V3(rawVel.X, 0, rawVel.Z)
-            if prevFlat.Magnitude > 2 and newFlat.Magnitude > 2 then
-                local dot = prevFlat.Unit:Dot(newFlat.Unit)
-                if dot < 0.15 then
-                    d.conf = min(d.conf, clamp((dot + 1) * 0.5, 0.25, 1))
-                    d.accel = d.accel * 0.25
-                else
-                    d.conf = min(1.0, d.conf + dt * 4.0)
-                end
-            else
-                d.conf = min(1.0, d.conf + dt * 4.0)
+        -- velocidade media entre (agora - fim) e (agora - ini) segundos atras
+        local function windowVel(d, ini, fim)
+            if not d or d.n < 3 then return nil end
+            local newest = d.ts[d.i]
+            local idxA, idxB
+            local idx = d.i
+            for _ = 1, d.n do
+                local age = newest - d.ts[idx]
+                if not idxA and age >= ini then idxA = idx end
+                idxB = idx
+                if age >= fim then break end
+                idx = (idx - 2) % RING + 1
             end
-
-            d.vel = d.vel:Lerp(rawVel, 0.35)
-            local rawAccel = (d.vel - d.lastVel) / dt
-            if rawAccel.Magnitude > 120 then rawAccel = rawAccel.Unit * 120 end
-            local w = airborne and 0.2 or 0.15
-            d.accel = d.accel:Lerp(V3(rawAccel.X * w, 0, rawAccel.Z * w), 0.28)
-            d.lastVel, d.pos, d.time, d.airborne = d.vel, pos, now, airborne
+            if not idxA then idxA = d.i end
+            local dt = d.ts[idxA] - d.ts[idxB]
+            if dt < 0.03 then return nil end
+            return (d.ps[idxA] - d.ps[idxB]) / dt
         end
 
         local function predictPos(root, leadTime, useOffset)
             local t = clamp(leadTime, 0, 1.6)
             local d = motion[root]
             local base = useOffset and (root.Position + V3(0, AIM_OFFSET, 0)) or root.Position
-            local vel = d and d.vel or root.AssemblyLinearVelocity
-            local accel = d and d.accel or ZERO
-            local conf = d and d.conf or 1.0
+            local vNow = windowVel(d, 0, 0.14) or root.AssemblyLinearVelocity
+            local vOld = windowVel(d, 0.14, 0.30)
             local airborne = d and d.airborne or false
+            if (vNow * V3(1, 0, 1)).Magnitude > 120 then vNow = ZERO end -- teleporte
 
-            local et = t * conf
-            local halfEtSq = 0.5 * et * et
-            local hx = vel.X * et + accel.X * halfEtSq
-            local hz = vel.Z * et + accel.Z * halfEtSq
-            local vy = airborne and (vel.Y * t - 0.5 * WS.Gravity * t * t) or (vel.Y * et)
-            local pred = base + V3(hx, vy, hz)
+            local scale = 1
+            local accel = ZERO
+            if vOld then
+                local fn, fo = vNow * V3(1, 0, 1), vOld * V3(1, 0, 1)
+                if fn.Magnitude > 3 and fo.Magnitude > 3 then
+                    local dot = fn.Unit:Dot(fo.Unit)
+                    if dot < -0.3 then scale = 0.35 -- inverteu o lado agora
+                    elseif dot < 0.6 then scale = 0.7 end
+                end
+                accel = (fn - fo) / 0.16
+                if accel.Magnitude > 60 then accel = accel.Unit * 60 end
+                accel = accel * 0.5
+            end
+
+            local et = t * scale
+            local pred = base + V3(vNow.X * et + accel.X * 0.5 * et * et, 0, vNow.Z * et + accel.Z * 0.5 * et * et)
+            if airborne then
+                pred = pred + V3(0, vNow.Y * t - 0.5 * WS.Gravity * t * t, 0)
+            else
+                pred = pred + V3(0, vNow.Y * et, 0)
+            end
 
             local moveVec = pred - base
             if moveVec.Magnitude > 1.0 then
@@ -1636,7 +1652,7 @@ do
         end
 
         local function solveBallistics(targetRoot, spawn)
-            local ping = getPing()
+            local ping = getPing() + (S.SilentLead or 0.15)
             local t = (targetRoot.Position - spawn).Magnitude / SPEED
             local aimPos, angle = targetRoot.Position, 0
             for _ = 1, 6 do
@@ -3980,31 +3996,6 @@ local function wanted()
     end
     section("Survivor", function() addTeam("Survivors", "Survivor") end)
     section("Killer", function() addTeam("Killers", "Killer") end)
-
-    -- Lobby: enquanto ninguem esta nas pastas Survivors/Killers (partida nao comecou),
-    -- mostra os outros jogadores onde quer que o personagem esteja
-    local function teamHas(folderName)
-        local fol = pf and pf:FindFirstChild(folderName)
-        if not fol then return false end
-        for _, ch in ipairs(fol:GetChildren()) do
-            if ch ~= lp.Character and ch:IsA("Model") then return true end
-        end
-        return false
-    end
-    if not teamHas("Survivors") and not teamHas("Killers") then
-        local esp = S.On[KIND.Survivor.feature] == true
-        if esp or S.On.Tracers then
-            for _, plr in ipairs(Players:GetPlayers()) do
-                local ch = plr.Character
-                if plr ~= lp and ch and ch.Parent and ch ~= lp.Character and ch:IsA("Model") then
-                    local hum = ch:FindFirstChildOfClass("Humanoid")
-                    if not hum or hum.Health > 0 then
-                        list[ch] = { kind = "Survivor", esp = esp }
-                    end
-                end
-            end
-        end
-    end
 
     local map, ing = ingameMap()
     if S.On.GenESP and map then
