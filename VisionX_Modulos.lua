@@ -1013,8 +1013,32 @@ local function applyCamera(point, a)
         local k = math.sqrt(1 - MAX_Y * MAX_Y) / h
         u = Vector3.new(u.X * k, math.sign(u.Y) * MAX_Y, u.Z * k)
     end
-    local goal = CFrame.lookAt(pos, pos + u)
-    c.CFrame = (a >= 1) and goal or c.CFrame:Lerp(goal, a)
+    local cur = c.CFrame
+    local rot = cur.Rotation
+    local pivot = focus and focus.Position
+    -- primeira pessoa ou camera longe do foco (cutscene): gira no proprio lugar
+    if not pivot or (pos - pivot).Magnitude < 1 or (pos - pivot).Magnitude > 150 then
+        local goal = CFrame.lookAt(Vector3.zero, u)
+        c.CFrame = CFrame.new(pos) * ((a >= 1) and goal or rot:Lerp(goal, a))
+        return
+    end
+    -- terceira pessoa: a camera ORBITA o seu personagem, que fica no mesmo lugar da tela
+    local offset = cur:VectorToObjectSpace(pos - pivot)
+    local goal = CFrame.lookAt(Vector3.zero, (point - pivot).Unit)
+    for _ = 1, 2 do     -- corrige o deslocamento de ombro (shift lock)
+        local d2 = point - (pivot + goal:VectorToWorldSpace(offset))
+        if d2.Magnitude < 0.5 then break end
+        local v = d2.Unit
+        if math.abs(v.Y) > MAX_Y then
+            local h = math.sqrt(v.X * v.X + v.Z * v.Z)
+            if h < 1e-4 then break end
+            local k = math.sqrt(1 - MAX_Y * MAX_Y) / h
+            v = Vector3.new(v.X * k, math.sign(v.Y) * MAX_Y, v.Z * k)
+        end
+        goal = CFrame.lookAt(Vector3.zero, v)
+    end
+    local newRot = (a >= 1) and goal or rot:Lerp(goal, a)
+    c.CFrame = CFrame.new(pivot + newRot:VectorToWorldSpace(offset)) * newRot
 end
 
 local function applyChar(root, point, a)
