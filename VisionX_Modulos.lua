@@ -3112,7 +3112,16 @@ function SSim.step(ch, s, now, spos)
     if s.role ~= "Survivors" then
         if s.cur <= s.stats.Min and animRun and s.speed > 18 then
             s.overrun = (s.overrun or 0) + d
-            if s.overrun > 0.7 then s.unsure = true end
+            if s.overrun > 0.7 then
+                -- a conta errou (ele segue correndo sem gastar): aprende um gasto menor
+                -- em vez de mostrar "?"; depois de varias vezes assume stamina sem fim
+                s.overrun = 0
+                s.lossScale = math.max((s.lossScale or 1) * 0.5, 0.04)
+                s.cur = math.max(s.cur, s.maxNow * 0.3)
+                s.penalty = false
+                s.relearn = (s.relearn or 0) + 1
+                if s.relearn >= 4 then s.unlimited = true end
+            end
         else
             s.overrun = 0
         end
@@ -3144,7 +3153,11 @@ function SSim.step(ch, s, now, spos)
         s.sprinting = true
         if not s.frozen then
             s.tur = math.clamp(s.tur + d * 0.05, 0.2, 3)
-            s.cur = math.clamp(s.cur - st.Loss * lossMul * d, st.Min, maxNow)
+            if s.unlimited then
+                s.cur = maxNow
+            else
+                s.cur = math.clamp(s.cur - st.Loss * lossMul * (s.lossScale or 1) * d, st.Min, maxNow)
+            end
             if s.cur <= st.Min then
                 s.sprinting, s.penalty, s.tur = false, true, st.Pen
             end
@@ -3204,7 +3217,7 @@ end
 
 function SSim.fill(inst, e, txt, dt)
     local target = SSim.target(inst, e.kind)
-    if not target then return (txt:gsub("\1", "?")) end
+    if not target then return (txt:gsub("\1", e.stShown and tostring(math.floor(e.stShown + 0.5)) or "--")) end
     local shown = e.stShown
     if not shown or math.abs(target - shown) > 40 then
         shown = target
@@ -3272,8 +3285,8 @@ local function labelText(inst, e, dist)
             -- killer: o atributo nao acompanha a stamina dele, usa a estimativa
             if type(real) == "number" and not (kind == "Killer" and sim) then
                 l2[#l2 + 1] = "ST \1"
-            elseif sim and sim.unsure then
-                l2[#l2 + 1] = "ST ?"
+            elseif sim and sim.unlimited then
+                l2[#l2 + 1] = "ST --"
             elseif sim then
                 l2[#l2 + 1] = "ST \1/" .. math.floor(sim.maxNow + 0.5)
                     .. (sim.penalty and " (cansado)" or "") .. (sim.frozen and " [parado]" or "")
