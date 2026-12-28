@@ -11532,9 +11532,15 @@ local uiSet = {}        -- nome do recurso -> lista de funcoes que atualizam int
 local renderers = {}    -- funcoes que redesenham controles a partir de S
 local cardList = {}     -- para atualizar os selos ON/OFF
 
+local antiPage = newPage("Antis", true)
+-- o kit trava o scroll ao arrastar slider: vale para as duas paginas (Survivor e Antis)
+local pageBoth = setmetatable({}, {
+    __index = function(_, k) return page[k] end,
+    __newindex = function(_, k, v) page[k] = v antiPage[k] = v end,
+})
 local kit = VXKit({
     S = S, uiSet = uiSet, multi = true, renderers = renderers,
-    nextOrder = nextOrder, cardList = cardList, page = page, msgLabel = msgLabel,
+    nextOrder = nextOrder, cardList = cardList, page = pageBoth, msgLabel = msgLabel,
     input = UserInputService, corner = homeCorner, stroke = homeStroke, tween = homeTween,
     colors = HOME_COLORS, muted = HOME_MUTED, card = CARD_BG, row = ROW_BG, line = LINE, track = OFF_TRACK,
     save = function() Survivor.save() end,
@@ -11597,6 +11603,12 @@ table.sort(tabList, function(a, b)
     if ia ~= ib then return ia < ib end
     return a.name < b.name
 end)
+
+-- "Antis" agora e uma aba propria do menu (abaixo de Killer): sai das sub-abas do Survivor
+local antiTab
+for i, t in ipairs(tabList) do
+    if t.name == "Antis" then antiTab = t table.remove(tabList, i) break end
+end
 
 local function proxy(options)
     local map = {}
@@ -11695,6 +11707,43 @@ for _, tab in ipairs(tabList) do
     end
 end
 if tabList[1] then showTab(tabList[1].name) end
+
+-- Pagina "Antis" (aba propria no menu)
+do
+    local aHolder = mk("Frame", {
+        Name = "AntisHolder", Size = UDim2.new(1, -14, 0, 0), Position = UDim2.fromOffset(4, 4),
+        AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, ZIndex = 44,
+    }, antiPage)
+    mk("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 8) }, aHolder)
+    local cols = mk("Frame", {
+        Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
+        LayoutOrder = 1, ZIndex = 44,
+    }, aHolder)
+    mk("UIListLayout", {
+        FillDirection = Enum.FillDirection.Horizontal, SortOrder = Enum.SortOrder.LayoutOrder,
+        Padding = UDim.new(0, 8), VerticalAlignment = Enum.VerticalAlignment.Top,
+    }, cols)
+    local columns = {}
+    for c = 1, 2 do
+        local col = mk("Frame", {
+            Size = UDim2.new(0.5, -4, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+            BackgroundTransparency = 1, LayoutOrder = c, ZIndex = 44,
+        }, cols)
+        mk("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 8) }, col)
+        columns[c] = col
+    end
+    for _, card in ipairs(antiTab and antiTab.cards or {}) do
+        local feats = {}
+        for _, it in ipairs(card.items or {}) do
+            if it.t == "feature" then feats[#feats + 1] = it.key end
+        end
+        local body = newCard(columns[card.col == 2 and 2 or 1], card.title, feats, card.open == true)
+        for _, it in ipairs(card.items or {}) do
+            local ok, e = pcall(renderItem, body, it)
+            if not ok then Survivor.err("UI " .. tostring(it.key or it.label), e) end
+        end
+    end
+end
 
 ----------------------------------------------------------------
 -- Ligacoes com o motor
