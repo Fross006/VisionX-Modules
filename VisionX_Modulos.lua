@@ -1,5 +1,18 @@
 -- Fonte do script (Gotham)
 VXFont = {}
+
+-- Abertura sem travar: durante a montagem da interface cede o quadro a cada ~10ms de trabalho
+VXBoot = { on = true, off = false, start = os.clock(), last = os.clock(), budget = 0.010 }
+function VXBoot.step()
+    if not VXBoot.on or VXBoot.off then return end
+    local now = os.clock()
+    if now - VXBoot.start > 60 then VXBoot.on = false return end
+    if now - VXBoot.last < VXBoot.budget then return end
+    local okY, canYield = pcall(coroutine.isyieldable)
+    if okY and canYield == false then return end
+    if not pcall(task.wait) then VXBoot.off = true end
+    VXBoot.last = os.clock()
+end
 for _, w in ipairs({ "Regular", "Medium", "SemiBold", "Bold", "ExtraBold" }) do
     VXFont[w] = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight[w])
 end
@@ -219,6 +232,7 @@ function VXKit(env)
     local CARD_BG, ROW_BG, LINE, OFF_TRACK = env.card, env.row, env.line, env.track
 
     local function newCard(col, title, features, open)
+        VXBoot.step()
         local body, entry = VXNewCard(col, title, features, open, nextOrder(), {
             card = CARD_BG, muted = HOME_MUTED, white = HOME_COLORS.White,
             accent = HOME_COLORS.Purple, bright = HOME_COLORS.PurpleBright,
@@ -233,6 +247,7 @@ function VXKit(env)
     end
 
     local function newRow(body, height)
+        VXBoot.step()
         local row = mk("Frame", {
             Size = UDim2.new(1, 0, 0, height), BackgroundTransparency = 1,
             LayoutOrder = nextOrder(), ZIndex = 46,
@@ -2705,6 +2720,7 @@ initEvents()
 Combat.load()
 end
 Combat.__build()
+VXBoot.step()
 
 ----------------------------------------------------------------
 -- ABA COMBAT (interface)
@@ -3051,6 +3067,7 @@ refreshBadges()
 updateAimButton()
 end
 Combat.__buildUI()
+VXBoot.step()
 
 ----------------------------------------------------------------
 -- VISIONX VISUALS ENGINE
@@ -5490,6 +5507,7 @@ end
 Visuals.load()
 end
 Visuals.__build()
+VXBoot.step()
 
 ----------------------------------------------------------------
 -- ABA COMBAT (interface)
@@ -6037,6 +6055,7 @@ end)
 refreshBadges()
 end
 Visuals.__buildUI()
+VXBoot.step()
 
 ----------------------------------------------------------------
 -- VISIONX SURVIVOR - nucleo (registro de modulos, ligar/desligar, salvar)
@@ -6219,6 +6238,7 @@ end
 
 end
 Survivor.__build()
+VXBoot.step()
 
 Survivor.__names[#Survivor.__names + 1] = "Stamina"
 Survivor.__mods[#Survivor.__mods + 1] = function(SV)
@@ -11595,6 +11615,7 @@ end)
 refreshBadges()
 end
 Survivor.__buildUI()
+VXBoot.step()
 
 ----------------------------------------------------------------
 -- VISIONX KILLER
@@ -11776,6 +11797,7 @@ end
 
 end
 Killer.__build()
+VXBoot.step()
 
 Killer.__names[#Killer.__names + 1] = "Ataque"
 Killer.__mods[#Killer.__mods + 1] = function(SV)
@@ -14490,6 +14512,7 @@ end)
 refreshBadges()
 end
 Killer.__buildUI()
+VXBoot.step()
 
 ----------------------------------------------------------------
 -- VISIONX MISC
@@ -14671,6 +14694,7 @@ end
 
 end
 Misc.__build()
+VXBoot.step()
 
 Misc.__names[#Misc.__names + 1] = "Utilidades"
 Misc.__mods[#Misc.__mods + 1] = function(SV)
@@ -17258,6 +17282,7 @@ end)
 refreshBadges()
 end
 Misc.__buildUI()
+VXBoot.step()
 
 ----------------------------------------------------------------
 -- ABA SETTINGS: configs (salvar / carregar), tema e menu
@@ -18183,3 +18208,5 @@ if VXSession then
         VXSession.cleaners[#VXSession.cleaners + 1] = mod.disableAll
     end
 end
+
+VXBoot.on = false -- montagem concluida
