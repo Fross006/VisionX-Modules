@@ -3073,7 +3073,7 @@ end
 
 local S = {
     On = {},
-    ColSurv = { 255, 255, 255 }, ColKill = { 255, 77, 109 }, ColGen = { 255, 255, 0 }, ColGenDone = { 0, 255, 0 }, ColGenFake = { 255, 165, 0 }, ColItem = { 77, 200, 255 },
+    ColSurv = { 255, 255, 255 }, ColKill = { 255, 77, 109 }, ColGen = { 255, 255, 0 }, ColGenDone = { 0, 255, 0 }, ColGenFake = { 255, 165, 0 }, ColFakeNoli = { 190, 80, 255 }, ColItem = { 77, 200, 255 },
     ColGift = { 120, 205, 255 },     -- cor padrao dos gifts (a mesma do script original)
     ColMinion = { 255, 150, 40 }, ColObj = { 190, 120, 255 },
     Mode = "Outline",            -- Outline | Chams | Box | Cantos
@@ -3657,6 +3657,22 @@ function SSim.stop()
     table.clear(SSim.states)
 end
 
+-- clone/decoy do Noli: boneco na pasta Killers que nao pertence a nenhum jogador
+function Visuals.isNoliText(m)
+    local cn = m:GetAttribute("CharacterName")
+    local t = string.lower(tostring(cn or "") .. " " .. m.Name)
+    return t:find("noli", 1, true) ~= nil
+end
+function Visuals.isFakeNoliModel(m)
+    local ok, owner = pcall(Players.GetPlayerFromCharacter, Players, m)
+    if not ok or owner ~= nil then return false end
+    if Visuals.isNoliText(m) then return true end
+    -- o clone leva o nome do jogador: confere se esse jogador esta de Noli
+    local pl = Players:FindFirstChild(m.Name)
+    local pc = pl and pl:IsA("Player") and pl.Character
+    return pc ~= nil and pc ~= m and Visuals.isNoliText(pc)
+end
+
 local function labelText(inst, e, dist)
     local kind = e.kind
     local parts = {}
@@ -3664,16 +3680,20 @@ local function labelText(inst, e, dist)
         local info = kind == "Survivor" and S.SurvInfo or S.KillInfo
         local plr = Players:GetPlayerFromCharacter(inst)
         local l1 = {}
-        if info.Name then l1[#l1 + 1] = plr and plr.DisplayName or inst.Name end
-        if info.Char then
-            local ch = inst:GetAttribute("CharacterName") or inst.Name
-            l1[#l1 + 1] = (info.Name and "[" .. tostring(ch) .. "]" or tostring(ch))
+        if e.fake then
+            l1[1] = "FakeNoli"
+        else
+            if info.Name then l1[#l1 + 1] = plr and plr.DisplayName or inst.Name end
+            if info.Char then
+                local ch = inst:GetAttribute("CharacterName") or inst.Name
+                l1[#l1 + 1] = (info.Name and "[" .. tostring(ch) .. "]" or tostring(ch))
+            end
         end
         if #l1 > 0 then parts[#parts + 1] = table.concat(l1, " ") end
         local l2 = {}
         local hum = inst:FindFirstChildOfClass("Humanoid")
         if info.Health and hum then l2[#l2 + 1] = "HP " .. math.floor(hum.Health + 0.5) end
-        if info.Stamina then
+        if info.Stamina and not e.fake then
             local real = inst:GetAttribute("Stamina")
             local sim = SSim.states[inst]
             -- killer: o atributo nao acompanha a stamina dele, usa a estimativa
@@ -3737,6 +3757,7 @@ local function labelText(inst, e, dist)
 end
 
 local function entryColor(inst, e)
+    if e.fake then return palColor(S.ColFakeNoli) end
     if e.kind == "Generator" then
         if inst.Name == "FakeGenerator" then return palColor(S.ColGenFake) end
         if generatorProgress(inst) >= 100 then return palColor(S.ColGenDone) end
@@ -4082,7 +4103,7 @@ local function wanted()
                 if not hum or hum.Health > 0 then
                     local esp = S.On[KIND[kind].feature] == true
                     if esp or S.On.Tracers then
-                        list[ch] = { kind = kind, esp = esp }
+                        list[ch] = { kind = kind, esp = esp, fake = kind == "Killer" and Visuals.isFakeNoliModel(ch) or nil }
                     end
                 end
             end
@@ -4205,6 +4226,7 @@ local function reconcile()
             if e then
                 local dist = pos and (root.Position - pos).Magnitude or 0
                 e.esp = w.esp
+                e.fake = w.fake
                 e.cat, e.catLabel = w.cat, w.catLabel
                 list[#list + 1] = {
                     inst = inst, e = e, w = w, dist = dist,
@@ -4316,7 +4338,9 @@ local function tracerStep()
                         end
                         if inRange then
                             local col
-                            if e.kind == "Killer" then
+                            if e.fake then
+                                col = palColor(S.ColFakeNoli)
+                            elseif e.kind == "Killer" then
                                 colKill = colKill or palColor(S[KIND.Killer.colorKey])
                                 col = colKill
                             else
@@ -5920,6 +5944,7 @@ do
     addCycle(b, "Modo", "Mode", { "Outline", "Chams", "Box", "Cantos" })
     addColor(b, "Survivors", "ColSurv")
     addColor(b, "Killer", "ColKill")
+    addColor(b, "FakeNoli", "ColFakeNoli")
     addColor(b, "Geradores", "ColGen")
     addColor(b, "Geradores prontos", "ColGenDone")
     addColor(b, "Geradores falsos", "ColGenFake")
@@ -10799,9 +10824,18 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
                 if n:find("noli", 1, true) then return true end
             end
             -- boneco do Noli que nao pertence a nenhum jogador = clone
-            if n:find("noli", 1, true)
+            local cn = string.lower(tostring(o:GetAttribute("CharacterName") or ""))
+            if (n:find("noli", 1, true) or cn:find("noli", 1, true))
                 and (o:FindFirstChildOfClass("Humanoid") or o:FindFirstChild("HumanoidRootPart"))
                 and not ownedByPlayer(o) then
+                return true
+            end
+            -- clone com o nome do jogador que esta de Noli
+            local pl = Players:FindFirstChild(o.Name)
+            local pc = pl and pl:IsA("Player") and pl.Character
+            if pc and pc ~= o and not ownedByPlayer(o)
+                and string.lower(tostring(pc:GetAttribute("CharacterName") or pc.Name)):find("noli", 1, true)
+                and (o:FindFirstChildOfClass("Humanoid") or o:FindFirstChild("HumanoidRootPart")) then
                 return true
             end
             return false
