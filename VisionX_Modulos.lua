@@ -6901,14 +6901,6 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
     local lp = Players.LocalPlayer
     local RS = game:GetService("ReplicatedStorage")
 
-    local BG_IDS = {
-        ["Nino Nakano"] = "rbxassetid://80233106875927",
-        ["Ishowspeed"] = "rbxassetid://85159980827707",
-        ["Astolfo"] = "rbxassetid://121262699921865",
-        ["Nyansaken"] = "rbxassetid://126404850818879",
-        ["Random Cosplayer"] = "rbxassetid://74684171596187",
-    }
-
     -- estado interno
     local M = {
         mods = nil,           -- modulos do minigame (require)
@@ -6921,12 +6913,6 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
         conns = {},
         helpers = setmetatable({}, { __mode = "k" }),
         flowCache = setmetatable({}, { __mode = "k" }),
-        bgOrig = {},
-        bgNext = 0,
-        enterHold = nil,      -- {prompt=, untilT=}
-        enterNext = 0,
-        exitNext = 0,
-        exitStop = nil,
     }
 
     local function S() return SV.S end
@@ -7444,175 +7430,6 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
         end,
     }
 
-    -- Auto Enter / Auto Exit
-    local function nearestKiller(pos)
-        local pl = workspace:FindFirstChild("Players")
-        local kf = pl and pl:FindFirstChild("Killers")
-        if not kf then return nil end
-        local best, bd
-        for _, k in ipairs(kf:GetChildren()) do
-            local hrp = k:FindFirstChild("HumanoidRootPart")
-            if hrp then
-                local d = (hrp.Position - pos).Magnitude
-                if not bd or d < bd then best, bd = hrp, d end
-            end
-        end
-        return best, bd
-    end
-
-    local function releasePrompt()
-        local h = M.enterHold
-        M.enterHold = nil
-        if h and h.prompt then pcall(function() h.prompt:InputHoldEnd() end) end
-    end
-
-    F.GenEnter = {
-        start = function()
-            local probe = Instance.new("ProximityPrompt")
-            if type(probe.InputHoldBegin) ~= "function" and probe.InputHoldBegin == nil and typeof(probe) ~= "Instance" then
-                return false, "sem ProximityPrompt"
-            end
-            M.enterHold, M.enterNext = nil, 0
-            disc("enter")
-            M.conns.enter = VXC(RunService.Heartbeat, function()
-                local ok, e = pcall(function()
-                    local now = os.clock()
-                    local h = M.enterHold
-                    if h then
-                        if now >= h.untilT then releasePrompt() end
-                        return
-                    end
-                    if now < M.enterNext then return end
-                    M.enterNext = now + 0.2
-                    local char = lp.Character
-                    local hrp = char and char:FindFirstChild("HumanoidRootPart")
-                    if not hrp or getPuzzle() then return end
-                    if On("GenExit") then
-                        local _, d = nearestKiller(hrp.Position)
-                        if d and d < (SV.S.gen_exitdist or 30) then return end
-                    end
-                    local ingame = workspace:FindFirstChild("Map")
-                    ingame = ingame and ingame:FindFirstChild("Ingame")
-                    local gens = ingame and ingame:FindFirstChild("Map")
-                    if not gens then return end
-                    for _, g in ipairs(gens:GetChildren()) do
-                        local main = g:FindFirstChild("Main")
-                        local prompt = main and (main:FindFirstChildOfClass("ProximityPrompt") or main:FindFirstChild("Prompt"))
-                        if prompt and prompt:IsA("ProximityPrompt") and prompt.Enabled
-                            and (hrp.Position - main.Position).Magnitude < 11.5 then
-                            prompt:InputHoldBegin()
-                            M.enterHold = { prompt = prompt, untilT = now + (prompt.HoldDuration or 0) + 0.1 }
-                            break
-                        end
-                    end
-                end)
-                if not ok then SV.err("Geradores", e) end
-            end)
-            return true
-        end,
-        stop = function()
-            disc("enter")
-            releasePrompt()
-        end,
-    }
-
-    local function stopMove()
-        local st = M.exitStop
-        M.exitStop = nil
-        if st and st.hum then pcall(function() st.hum:Move(Vector3.new(0, 0, 0)) end) end
-    end
-
-    F.GenExit = {
-        start = function()
-            M.exitNext, M.exitStop = 0, nil
-            disc("exit")
-            M.conns.exit = VXC(RunService.Heartbeat, function()
-                local ok, e = pcall(function()
-                    local now = os.clock()
-                    if M.exitStop and now >= M.exitStop.untilT then stopMove() end
-                    if now < M.exitNext then return end
-                    M.exitNext = now + 0.2
-                    local char = lp.Character
-                    local hrp = char and char:FindFirstChild("HumanoidRootPart")
-                    if not hrp or not getPuzzle() then return end
-                    local k, d = nearestKiller(hrp.Position)
-                    if k and d < (SV.S.gen_exitdist or 30) then
-                        local hum = char:FindFirstChildOfClass("Humanoid")
-                        if hum then
-                            local away = hrp.Position - k.Position
-                            local dir = away.Magnitude > 0.1 and away.Unit or Vector3.new(0, 0, 0)
-                            hum:Move(Vector3.new(dir.X, 0, dir.Z))
-                            M.exitStop = { hum = hum, untilT = now + 0.1 + math.random(2, 5) / 100 }
-                        end
-                    end
-                end)
-                if not ok then SV.err("Geradores", e) end
-            end)
-            return true
-        end,
-        stop = function()
-            disc("exit")
-            stopMove()
-        end,
-    }
-
-    -- Background Changer (imagem de fundo do puzzle)
-    local function restoreBG()
-        for inst, v in pairs(M.bgOrig) do
-            pcall(function()
-                if inst.Parent then
-                    if v.image ~= nil then inst.Image = v.image end
-                    if v.tr ~= nil then inst.BackgroundTransparency = v.tr end
-                end
-            end)
-        end
-        M.bgOrig = {}
-    end
-
-    local function applyBG(ui)
-        local holder = ui:FindFirstChild("Container")
-        holder = holder and holder:FindFirstChild("GridHolder")
-        if not holder then return end
-        local target = BG_IDS[SV.S.gen_bg] or BG_IDS["Nino Nakano"]
-        local bg = holder:FindFirstChild("Background")
-        if bg and bg:IsA("ImageLabel") and bg.Image ~= target then
-            if not M.bgOrig[bg] then M.bgOrig[bg] = { image = bg.Image } end
-            bg.Image = target
-        end
-        local grid = holder:FindFirstChild("Grid")
-        if grid then
-            for _, cell in ipairs(grid:GetChildren()) do
-                local btn = cell:FindFirstChild("Button")
-                if btn and btn:IsA("GuiObject") and btn.BackgroundTransparency ~= 0.6 then
-                    if not M.bgOrig[btn] then M.bgOrig[btn] = { tr = btn.BackgroundTransparency } end
-                    btn.BackgroundTransparency = 0.6
-                end
-            end
-        end
-    end
-
-    F.GenBG = {
-        start = function()
-            M.bgNext = 0
-            disc("bg")
-            M.conns.bg = VXC(RunService.Heartbeat, function()
-                local now = os.clock()
-                if now < M.bgNext then return end
-                M.bgNext = now + 0.4
-                local ok, e = pcall(function()
-                    local ui = getPuzzle()
-                    if ui then applyBG(ui) end
-                end)
-                if not ok then SV.err("Geradores", e) end
-            end)
-            return true
-        end,
-        stop = function()
-            disc("bg")
-            restoreBG()
-        end,
-    }
-
     SV.register({
         S = {
             gen_start = 1.5,
@@ -7621,8 +7438,6 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
             gen_dragms = 650,
             gen_gearms = 30,
             gen_helpertr = 55,
-            gen_exitdist = 30,
-            gen_bg = "Nino Nakano",
         },
         F = F,
         spec = {
@@ -7636,19 +7451,9 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
                     { t = "slider", key = "gen_dragms", label = "Tempo de arraste", min = 100, max = 2000, step = 50, suffix = "ms" },
                     { t = "slider", key = "gen_gearms", label = "Velocidade Gear", min = 0, max = 150, step = 5, suffix = "ms" },
                 } },
-                { title = "Interacao", col = 2, open = true, items = {
-                    { t = "feature", key = "GenEnter", label = "Entrar no gerador", desc = "Segura o prompt ao chegar perto" },
-                    { t = "feature", key = "GenExit", label = "Sair se killer perto", desc = "Foge com o puzzle aberto" },
-                    { t = "slider", key = "gen_exitdist", label = "Distancia de saida", min = 10, max = 100, step = 1, suffix = "" },
-                } },
                 { title = "Helper do puzzle", col = 2, items = {
                     { t = "feature", key = "GenHelper", label = "Generator Helper", desc = "Mostra caminhos Flow/Connect" },
                     { t = "slider", key = "gen_helpertr", label = "Transparencia", min = 0, max = 100, step = 1, suffix = "%" },
-                } },
-                { title = "Fundo do puzzle", col = 1, items = {
-                    { t = "feature", key = "GenBG", label = "Trocar fundo", desc = "Imagem no fundo do puzzle" },
-                    { t = "cycle", key = "gen_bg", label = "Imagem",
-                      options = { "Nino Nakano", "Ishowspeed", "Astolfo", "Nyansaken", "Random Cosplayer" } },
                 } },
             },
         },
