@@ -11337,11 +11337,17 @@ local uiSet = {}        -- nome do recurso -> lista de funcoes que atualizam int
 local renderers = {}    -- funcoes que redesenham controles a partir de S
 local cardList = {}     -- para atualizar os selos ON/OFF
 
-local antiPage = newPage("Antis", true)
--- o kit trava o scroll ao arrastar slider: vale para as duas paginas (Survivor e Antis)
+-- abas proprias do menu (saem das sub-abas do Survivor): Geradores e Antis, abaixo de Killer
+local EXTRA_TABS = { "Geradores", "Antis" }
+local extraPages = {}
+for _, n in ipairs(EXTRA_TABS) do extraPages[n] = newPage(n, true) end
+-- o kit trava o scroll ao arrastar slider: vale para todas as paginas
 local pageBoth = setmetatable({}, {
     __index = function(_, k) return page[k] end,
-    __newindex = function(_, k, v) page[k] = v antiPage[k] = v end,
+    __newindex = function(_, k, v)
+        page[k] = v
+        for _, ep in pairs(extraPages) do ep[k] = v end
+    end,
 })
 local kit = VXKit({
     S = S, uiSet = uiSet, multi = true, renderers = renderers,
@@ -11409,10 +11415,11 @@ table.sort(tabList, function(a, b)
     return a.name < b.name
 end)
 
--- "Antis" agora e uma aba propria do menu (abaixo de Killer): sai das sub-abas do Survivor
-local antiTab
-for i, t in ipairs(tabList) do
-    if t.name == "Antis" then antiTab = t table.remove(tabList, i) break end
+-- Geradores e Antis sao abas proprias do menu: saem das sub-abas do Survivor
+local extraTabs = {}
+for i = #tabList, 1, -1 do
+    local t = tabList[i]
+    if extraPages[t.name] then extraTabs[t.name] = t table.remove(tabList, i) end
 end
 
 local function proxy(options)
@@ -11513,12 +11520,14 @@ for _, tab in ipairs(tabList) do
 end
 if tabList[1] then showTab(tabList[1].name) end
 
--- Pagina "Antis" (aba propria no menu)
-do
+-- Paginas proprias (Geradores, Antis)
+for _, pname in ipairs(EXTRA_TABS) do
+    local tab = extraTabs[pname]
+    local ep = extraPages[pname]
     local aHolder = mk("Frame", {
-        Name = "AntisHolder", Size = UDim2.new(1, -14, 0, 0), Position = UDim2.fromOffset(4, 4),
+        Name = pname .. "Holder", Size = UDim2.new(1, -14, 0, 0), Position = UDim2.fromOffset(4, 4),
         AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, ZIndex = 44,
-    }, antiPage)
+    }, ep)
     mk("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 8) }, aHolder)
     local cols = mk("Frame", {
         Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
@@ -11537,7 +11546,7 @@ do
         mk("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 8) }, col)
         columns[c] = col
     end
-    for _, card in ipairs(antiTab and antiTab.cards or {}) do
+    for _, card in ipairs(tab and tab.cards or {}) do
         local feats = {}
         for _, it in ipairs(card.items or {}) do
             if it.t == "feature" then feats[#feats + 1] = it.key end
