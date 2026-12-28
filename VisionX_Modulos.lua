@@ -5833,6 +5833,7 @@ local function addColor(body, label, key)
     }, row)
     homeCorner(btn, 8)
     homeStroke(btn, HOME_COLORS.White, 1, 0.55)
+    btn:SetAttribute("VXKeepColor", true) -- cor escolhida nao muda com o tema (roxo virava vermelho)
     local function render()
         local c = S[key]
         btn.BackgroundColor3 = Color3.fromRGB(c[1], c[2], c[3])
@@ -10597,18 +10598,79 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
         end,
     }
 
-    local dirMod
+    local dirMod, dirOff, dirOn
+    local DIR_OFF = { "Destroy", "Stop", "Disable", "Cleanup", "Deactivate" }
+    local DIR_ON = { "Start", "Enable", "Init", "Activate" }
+    local function dirCandidates()
+        local out, seen = {}, {}
+        local function scan(root)
+            if not root then return end
+            for _, o in ipairs(root:GetDescendants()) do
+                if o:IsA("ModuleScript") and not seen[o] then
+                    local n = string.lower(o.Name)
+                    if n:find("directional", 1, true) and n:find("speed", 1, true) then
+                        seen[o] = true
+                        out[#out + 1] = o
+                    end
+                end
+            end
+        end
+        scan(RS)
+        scan(lp:FindFirstChild("PlayerScripts"))
+        scan(game:GetService("StarterPlayer"))
+        if type(getloadedmodules) == "function" then
+            local ok, list = pcall(getloadedmodules)
+            if ok and type(list) == "table" then
+                for _, o in ipairs(list) do
+                    if typeof(o) == "Instance" and not seen[o] then
+                        local n = string.lower(o.Name)
+                        if n:find("directional", 1, true) and n:find("speed", 1, true) then
+                            seen[o] = true
+                            out[#out + 1] = o
+                        end
+                    end
+                end
+            end
+        end
+        return out
+    end
     F.AntiNoDirSpeed = {
         start = function()
-            local m = RS:FindFirstChild("DirectionalSpeed", true)
-            local ok, t = pcall(require, m)
-            if not m or not ok or type(t) ~= "table" then return false, "DirectionalSpeed nao encontrado" end
-            dirMod = t
-            pcall(function() t:Destroy() end)
+            local cands = dirCandidates()
+            if #cands == 0 then return false, "DirectionalSpeed nao encontrado" end
+            local lastErr
+            for _, m in ipairs(cands) do
+                local ok, t = pcall(require, m)
+                if ok and type(t) == "table" then
+                    local offName
+                    for _, n in ipairs(DIR_OFF) do
+                        if type(t[n]) == "function" then offName = n break end
+                    end
+                    if offName then
+                        local onName
+                        for _, n in ipairs(DIR_ON) do
+                            if type(t[n]) == "function" then onName = n break end
+                        end
+                        local okOff, errOff = pcall(t[offName], t)
+                        if okOff then
+                            dirMod, dirOff, dirOn = t, offName, onName
+                            return
+                        end
+                        lastErr = tostring(errOff)
+                    else
+                        local keys = {}
+                        for k in pairs(t) do keys[#keys + 1] = tostring(k) end
+                        lastErr = "sem funcao de desligar (campos: " .. table.concat(keys, ", ") .. ")"
+                    end
+                else
+                    lastErr = ok and ("retornou " .. typeof(t)) or tostring(t)
+                end
+            end
+            return false, "DirectionalSpeed: " .. tostring(lastErr)
         end,
         stop = function()
-            if dirMod then pcall(function() dirMod:Start() end) end
-            dirMod = nil
+            if dirMod and dirOn then pcall(function() dirMod[dirOn](dirMod) end) end
+            dirMod, dirOff, dirOn = nil, nil, nil
         end,
     }
 
