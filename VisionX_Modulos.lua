@@ -7491,7 +7491,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
     local WS = workspace
     local RS = game:GetService("ReplicatedStorage")
 
-    local DATA_URL = "https://gist.githubusercontent.com/zxcursedsocute/e19bb9a754745c8f494fc416324febd2/raw/gistfile1.json"
+    local DATA_URL = "https://raw.githubusercontent.com/Fross006/VisionX-Modules/main/VisionX_Dados.json"
 
     -- tabelas de dados do jogo (baixadas do gist de referencia)
     local data = { loaded = false, loading = false, punch = {}, block = {}, sounds = {} }
@@ -11886,7 +11886,7 @@ Killer.__mods[#Killer.__mods + 1] = function(SV)
     local RS = game:GetService("ReplicatedStorage")
     local WS = game:GetService("Workspace")
 
-    local DATA_URL = "https://gist.githubusercontent.com/zxcursedsocute/e19bb9a754745c8f494fc416324febd2/raw/gistfile1.json"
+    local DATA_URL = "https://raw.githubusercontent.com/Fross006/VisionX-Modules/main/VisionX_Dados.json"
     local M1_COOLDOWN = 1.9
     local HUMANIZE = 1.2
     local DODGE_COOLDOWN = 0.8
@@ -16358,7 +16358,7 @@ Misc.__mods[#Misc.__mods + 1] = function(SV)
     local RS = game:GetService("ReplicatedStorage")
     local WS = workspace
 
-    local ANIM_URL = "https://gist.githubusercontent.com/zxcursedsocute/e19bb9a754745c8f494fc416324febd2/raw/gistfile1.json"
+    local ANIM_URL = "https://raw.githubusercontent.com/Fross006/VisionX-Modules/main/VisionX_Dados.json"
 
     local HX = { gen = 0, killerAnims = nil, survAnims = nil, npcFolder = nil, npcT = 0 }
     local HP = { hooked = false, orig = nil }
