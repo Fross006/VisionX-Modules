@@ -7539,7 +7539,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
 
     local S = {
         blk_mode = "Normal", blk_char = "Guest1337", blk_radius = 12, blk_vis_radius = false,
-        blk_face = false, blk_delay = 0, blk_chance = 100,
+        blk_face = false, blk_delay = 0, blk_chance = 100, blk_bait_confirm = 60, blk_bait_turn = true,
         blk_speedpred = false, blk_speedmult = 0.15, blk_wall = false, blk_facing = false, blk_antispin = false,
         blk_override = false, blk_sx = 4.5, blk_sy = 6, blk_sz = 7.5, blk_color = "Vermelho",
         blk_drag_speed = 10, blk_drag_delay = 0,
@@ -7657,7 +7657,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
 
     local function newState(k)
         return {
-            LastPos = nil, LastLX = nil, LastLZ = nil, LastDot = nil, Speed = 0, AngVel = 0, DotRate = 0,
+            LastPos = nil, LastLX = nil, LastLZ = nil, LastDot = nil, Speed = 0, AngVel = 0, DotRate = 0, ThRate = 0,
             SpinUntil = 0, Spinning = false, ZOff = HB_Z[k.Name] or 0, WallAt = 0, Walled = false,
             Animators = nil, AnimAt = 0, LastTrack = nil, LastTrackT = 0,
         }
@@ -7775,6 +7775,8 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
         local dot = facingDot(kr.CFrame.LookVector, dx, dz)
         local spin = st and st.Spinning or false
         local anti = cfg("blk_mode") == "Anti Bait"
+        -- Anti Bait: nao bloqueia no inicio da animacao; o Heartbeat confirma que o golpe continua vindo
+        if anti and (cfg("blk_bait_confirm") or 0) > 0 then return end
         local inBox, faceOk = false, true
         if anti then
             local box = AB.boxes[k]
@@ -7945,6 +7947,8 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
         local predict = cfg("blk_speedpred")
         local mult = cfg("blk_speedmult") or 0.15
         local normalFace = cfg("blk_face")
+        local confirm = (cfg("blk_bait_confirm") or 0) / 1000
+        local baitTurn = cfg("blk_bait_turn")
         local outline = colorOf(cfg("blk_color"))
         local kids = kf:GetChildren()
 
@@ -7995,6 +7999,14 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
                 elseif not dot then
                     st.DotRate = 0
                 end
+                -- taxa (rad/s) com que o killer esta virando PARA LONGE de mim (>0 = afastando)
+                if dot and st.LastDot then
+                    local r = (math.acos(clamp1(dot)) - math.acos(clamp1(st.LastDot))) / dt
+                    if r > 40 then r = 40 elseif r < -40 then r = -40 end
+                    st.ThRate = (st.ThRate or 0) * 0.5 + r * 0.5
+                elseif not dot then
+                    st.ThRate = 0
+                end
                 st.LastDot = dot
 
                 local p = AB.pend[k]
@@ -8040,7 +8052,20 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
                         elseif normalFace then
                             ok2 = willFaceSoon(st, dot, (spinOn and spin) and -0.2 or 0.05)
                         end
-                        if shouldBlock(anti, st, dx, dz, spin, walled, inBox, ok2) then fireBlock(p) end
+                        local go = shouldBlock(anti, st, dx, dz, spin, walled, inBox, ok2)
+                        if anti then
+                            -- bait: killer girando para longe de mim = golpe nao vem, nao bloqueia
+                            if go and baitTurn and not spin and (st.ThRate or 0) > 4 then go = false end
+                            if go then
+                                -- precisa continuar valendo por "confirm" ms antes de bloquear
+                                p.okSince = p.okSince or now
+                                if now - p.okSince >= confirm then fireBlock(p) end
+                            else
+                                p.okSince = nil
+                            end
+                        elseif go then
+                            fireBlock(p)
+                        end
                     end
                 end
             end
@@ -8661,6 +8686,8 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
                     { t = "setting", key = "blk_wall", label = "Checar parede", desc = "Ignora golpe atras de parede" },
                     { t = "setting", key = "blk_facing", label = "Checar direcao", desc = "Killer precisa estar virado" },
                     { t = "setting", key = "blk_antispin", label = "Anti Spin", desc = "Alarga a area se girar" },
+                    { t = "setting", key = "blk_bait_turn", label = "Ignorar se virar", desc = "Nao bloqueia se o killer girar p/ longe" },
+                    { t = "slider", key = "blk_bait_confirm", label = "Confirmar golpe", min = 0, max = 250, step = 5, suffix = " ms" },
                 } },
                 { title = "Hitbox", col = 1, items = {
                     { t = "setting", key = "blk_override", label = "Tamanhos manuais", desc = "Ignora tamanhos padrao" },
