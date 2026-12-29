@@ -7495,16 +7495,41 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
 
     -- tabelas de dados do jogo (baixadas do gist de referencia)
     local data = { loaded = false, loading = false, punch = {}, block = {}, sounds = {} }
+    -- sons de ataque embutidos: o auto block funciona mesmo se o gist nao carregar
+    local LOCAL_SOUNDS = {
+        "12222208", "12222216", "18511965048", "70739368096233", "71540342629726", "71805956520207",
+        "72085713525541", "73662192846371", "74809026448465", "74842815979546", "75330693422988", "76947990534483",
+        "77649238882198", "79391273191671", "79612713897495", "79980897195554", "80516583309685", "82221759983649",
+        "82843272472677", "83314730779276", "84307400688050", "84422947129335", "85853080745515", "86174610237192",
+        "86506028049034", "88589682639517", "89004992452376", "92869747208256", "93299090238530", "94273783714662",
+        "94317217837143", "94632255644411", "95079963655241", "95863147467940", "96117920303138", "96594507550917",
+        "97400544481590", "98111231282218", "98600991096253", "98675142200448", "98733709078792", "98742773509325",
+        "98866992038428", "99215225043220", "99518635880497", "99856718263455", "99918466107008", "100600301396617",
+        "101199185291628", "101553872555606", "101698569375359", "102228729296384", "103826484380040", "104910828105172",
+        "105204810054381", "105207247877248", "105516183226360", "105840448036441", "106158528129072", "106836941416453",
+        "107444859834748", "108360420637223", "108610718831698", "108651070773439", "108907358619313", "109348678063422",
+        "109570290393196", "111295935549452", "112395455254818", "112809109188560", "113055337526374", "113413858159336",
+        "114481520550129", "114742322778642", "115026634746636", "115343460993527", "115678417928765", "116468089135195",
+        "116581754553533", "117173212095661", "117231507259853", "117759215722948", "118562842802948", "119089145505438",
+        "119583605486352", "119664480754070", "119942598489800", "120749612844426", "121954639447247", "122398404613193",
+        "123497933758952", "123835423223220", "123923371062204", "124234993291213", "124903763333174", "125213046326879",
+        "127557531826290", "128195973631079", "128367348686124", "128856426573270", "129470820563257", "130896140725074",
+        "131123355704017", "131406927389838", "132160759837000", "132581672170205", "133709029886490", "134705430751723",
+        "135041815780073", "135256560060972", "135319730390518", "136323728355613", "137809737339569", "138047522440301",
+        "138122884077430", "138663185915559", "139996647355899", "140242176732868", "140569956616627",
+    }
+    for _, id in ipairs(LOCAL_SOUNDS) do data.sounds[id] = true end
     -- animacoes M1 conhecidas por killer (Slasher): detecta o golpe pela animacao
     local M1_ANIMS = { Slasher = { "Slash", "EnragedSlash" } }
+    local M1_KEYWORDS = { "slash", "attack", "swing", "punch", "m1", "hit", "stab" }
     -- sons ignorados do Slasher (so contam no modo "M")
     local SKIP_SOUND = { Slasher = { ["112809109188560"] = true, ["102228729296384"] = true } }
     -- tamanho do hitbox e deslocamento em Z por killer (valores do script de referencia)
     local HB_SIZE = {
         Noli = { 5, 7, 8 }, Slasher = { 5, 7, 8 }, c00lkidd = { 5, 7, 5.5 }, ["1x1x1x1"] = { 5, 7, 8 },
-        JohnDoe = { 5, 7, 8 }, Sixer = { 5, 7, 8 }, Nosferatu = { 5, 7, 8 }, Azure = { 5, 7, 8 },
+        JohnDoe = { 5, 7, 8 }, Sixer = { 5, 7, 8 }, Nosferatu = { 5, 7, 8 }, Azure = { 5, 7, 8 }, Stalker = { 5, 7, 8 },
     }
-    local HB_Z = { Noli = -1.7, Slasher = -2.1, c00lkidd = -0.3, ["1x1x1x1"] = -2, JohnDoe = -2.5, Sixer = 0, Nosferatu = -2 }
+    local HB_Z = { Noli = -1.7, Slasher = -2.1, c00lkidd = -0.3, ["1x1x1x1"] = -2, JohnDoe = -2.5, Sixer = 0, Nosferatu = -2, Stalker = -2 }
     local COLORS = {
         Vermelho = { 1, 0, 0 }, Verde = { 0, 1, 0 }, Azul = { 0, 0, 1 },
         Branco = { 1, 1, 1 }, Amarelo = { 1, 1, 0 }, Roxo = { 0.6, 0.2, 1 },
@@ -7514,7 +7539,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
 
     local S = {
         blk_mode = "Normal", blk_char = "Guest1337", blk_radius = 12, blk_vis_radius = false,
-        blk_face = false, blk_delay = 0,
+        blk_face = false, blk_delay = 0, blk_chance = 100,
         blk_speedpred = false, blk_speedmult = 0.15, blk_wall = false, blk_facing = false, blk_antispin = false,
         blk_override = false, blk_sx = 4.5, blk_sy = 6, blk_sz = 7.5, blk_color = "Vermelho",
         blk_drag_speed = 10, blk_drag_delay = 0,
@@ -7690,15 +7715,34 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
         AB.boxes[k] = nil
     end
 
+    -- habilidade pelo personagem real; se nao for nenhum dos dois, usa a opcao "Personagem"
+    local function abilityName()
+        local ch = lp.Character
+        local n = ch and ch.Name
+        if n == "Guest1337" then return "Block" end
+        if n == "007n7" then return "Clone" end
+        return (cfg("blk_char") == "Guest1337") and "Block" or "Clone"
+    end
+
+    local lastFire = 0
+    local function doFire()
+        if not on("BlkAutoBlock") then return end
+        local t = os.clock()
+        if t - lastFire < 0.15 then return end -- evita spam da habilidade
+        lastFire = t
+        fireAbility(abilityName())
+    end
+
     local function fireBlock(p)
         p.blocked = true
+        -- chance de bloquear (0..100)
+        if math.random(1, 100) > (cfg("blk_chance") or 100) then return end
         AB.fired = AB.fired + 1
-        local nm = (cfg("blk_char") == "Guest1337") and "Block" or "Clone"
         local d = (cfg("blk_delay") or 0) / 1000
         if d > 0 then
-            task.delay(d, function() if on("BlkAutoBlock") then fireAbility(nm) end end)
+            task.delay(d, doFire)
         else
-            fireAbility(nm)
+            doFire()
         end
     end
 
@@ -7772,7 +7816,18 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
                 if m then
                     local ok, cfgT = pcall(require, m)
                     if ok and type(cfgT) == "table" and type(cfgT.Animations) == "table" then
-                        for _, an in ipairs(M1_ANIMS[name]) do
+                        local keys = M1_ANIMS[name]
+                        if not keys then
+                            -- killer sem lista fixa: pega animacoes com nome de ataque
+                            keys = {}
+                            for key in pairs(cfgT.Animations) do
+                                local lk = tostring(key):lower()
+                                for _, w in ipairs(M1_KEYWORDS) do
+                                    if lk:find(w, 1, true) then keys[#keys + 1] = key break end
+                                end
+                            end
+                        end
+                        for _, an in ipairs(keys) do
                             local v = cfgT.Animations[an]
                             if type(v) == "string" and v:match("%d+") then
                                 ids[v:match("%d+")] = true
@@ -7792,7 +7847,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
 
     local function pollAnims(k, st, now)
         local ids = AB.m1ids[k.Name]
-        if not ids then return end
+        if not ids or not next(ids) then return end
         local list = st.Animators
         if not list or now - st.AnimAt > 1 then
             list = {}
@@ -7825,7 +7880,9 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
         local model = snd:FindFirstAncestorOfClass("Model")
         if not (model and model.Parent and model.Parent.Name == "Killers") then return end
         local skip = SKIP_SOUND[model.Name]
-        if skip and skip[id] then return end
+        -- so ignora o som se a deteccao por animacao realmente achou ids (senao perde o bloqueio)
+        local ids = AB.m1ids[model.Name]
+        if skip and skip[id] and ids and next(ids) then return end
         attempt(model)
         pcall(tryBlockNow, model)
     end
@@ -7839,7 +7896,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
     end
 
     local function setupKiller(k)
-        if M1_ANIMS[k.Name] and not AB.m1ids[k.Name] then
+        if not AB.m1ids[k.Name] then
             task.spawn(function() AB.m1ids[k.Name] = collectM1(k.Name) end)
         end
         for _, d in ipairs(k:GetDescendants()) do pcall(wireSound, d) end
@@ -7900,7 +7957,7 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
             if kr then
                 local st = AB.ks[k]
                 if not st then st = newState(k); AB.ks[k] = st end
-                if M1_ANIMS[k.Name] then pollAnims(k, st, now) end
+                pollAnims(k, st, now)
 
                 local pos = kr.Position
                 if st.LastPos then
@@ -8281,6 +8338,28 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
         end,
     }
 
+    -- botao flutuante BLOCK ON/OFF (liga/desliga o Auto Block pelo celular)
+    local abGui, abBtn
+    local function abButtonText()
+        if abBtn then abBtn.Text = on("BlkAutoBlock") and "BLOCK ON" or "BLOCK OFF" end
+    end
+    F.BlkAutoButton = {
+        start = function()
+            if abGui then return true end
+            abGui = makeFloatButton("VisionXSV_AutoBlock", "BLOCK OFF", UDim2.new(0.8, 0, 0.8, 0),
+                Color3.fromRGB(255, 0, 0), function()
+                    pcall(function() SV.toggle("BlkAutoBlock", not on("BlkAutoBlock")) end)
+                    abButtonText()
+                end)
+            abBtn = abGui and abGui:FindFirstChildOfClass("TextButton")
+            abButtonText()
+            return true
+        end,
+        stop = function()
+            if abGui then abGui:Destroy(); abGui, abBtn = nil, nil end
+        end,
+    }
+
     F.BlkFakeButton = {
         start = function()
             if fakeGui then return true end
@@ -8568,11 +8647,13 @@ Survivor.__mods[#Survivor.__mods + 1] = function(SV)
                 { title = "Auto Block", col = 1, open = true, items = {
                     { t = "feature", key = "BlkAutoBlock", label = "Auto Block", desc = "Bloqueia o golpe do killer" },
                     { t = "cycle", key = "blk_mode", label = "Modo", options = { "Normal", "Anti Bait" } },
-                    { t = "cycle", key = "blk_char", label = "Personagem", options = { "Guest1337", "007n7" } },
+                    { t = "cycle", key = "blk_char", label = "Personagem (reserva)", options = { "Guest1337", "007n7" } },
                     { t = "slider", key = "blk_radius", label = "Raio (studs)", min = 5, max = 20, step = 1 },
                     { t = "slider", key = "blk_delay", label = "Atraso global", min = 0, max = 200, step = 5, suffix = " ms" },
+                    { t = "slider", key = "blk_chance", label = "Chance de bloquear", min = 0, max = 100, step = 5, suffix = " %" },
                     { t = "setting", key = "blk_vis_radius", label = "Mostrar raio", desc = "Cilindro vermelho no chao" },
                     { t = "setting", key = "blk_face", label = "Checar direcao (Normal)", desc = "So bloqueia se olhar p/ voce" },
+                    { t = "feature", key = "BlkAutoButton", label = "Botao BLOCK ON/OFF", desc = "Botao arrastavel p/ ligar o Auto Block (mobile)" },
                 } },
                 { title = "Anti Bait", col = 1, items = {
                     { t = "setting", key = "blk_speedpred", label = "Prever velocidade", desc = "Estica o hitbox em Z" },
