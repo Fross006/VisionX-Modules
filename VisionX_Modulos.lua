@@ -280,7 +280,6 @@ function VXKit(env)
             Position = UDim2.new(1, 0, 0.5, 0), BackgroundColor3 = OFF_TRACK, ZIndex = 47,
         }, row)
         homeCorner(sw, 10)
-        sw:SetAttribute("VXSwitch", true) -- tema Vidro pinta o toggle ligado de verde
         local knob = mk("Frame", {
             Size = UDim2.fromOffset(14, 14), Position = UDim2.new(0, 3, 0.5, -7),
             BackgroundColor3 = HOME_MUTED, ZIndex = 48,
@@ -397,7 +396,6 @@ function VXKit(env)
             Size = UDim2.new(0, 0, 1, 0), BackgroundColor3 = HOME_COLORS.Purple, ZIndex = 48,
         }, track)
         homeCorner(fill, 3)
-        fill:SetAttribute("VXFill", true) -- tema Vidro pinta o preenchimento de branco
         local knob = mk("Frame", {
             Size = UDim2.fromOffset(14, 14), AnchorPoint = Vector2.new(0.5, 0.5),
             Position = UDim2.new(0, 0, 0.5, 0), BackgroundColor3 = HOME_COLORS.White, ZIndex = 49,
@@ -18040,16 +18038,14 @@ VXBoot.step()
 
     ------------------------------------------------------------ aba Menu
     if Theme then
-        local _, themeHead = optionCard(tabs.Menu, "theme", "Tema do menu", "Escolha o visual", 238)
-        local pb, roxo, natal, vidro
+        local _, themeHead = optionCard(tabs.Menu, "theme", "Tema do menu", "Escolha o visual", 180)
+        local pb, roxo, natal
         local function current()
             if Theme.mono then return "pb" end
-            if Theme.glass then return "glass" end
             return Theme.natal
         end
         local function mark()
             local now = current()
-            vidro.Text = now == "glass" and "VIDRO ✓" or "VIDRO"
             pb.Text = now == "pb" and "P&B ✓" or "P&B"
             roxo.Text = now == false and "ROXO ✓" or "ROXO"
             natal.Text = now == true and "NATAL ✓" or "NATAL"
@@ -18058,7 +18054,6 @@ VXBoot.step()
             if current() ~= value then Theme.set(value) end
             mark()
         end
-        vidro = sideButton(themeHead, "VIDRO", 54, 238, function() set("glass") end)
         pb = sideButton(themeHead, "P&B", 54, 180, function() set("pb") end)
         roxo = sideButton(themeHead, "ROXO", 54, 122, function() set(false) end)
         natal = sideButton(themeHead, "NATAL", 54, 64, function() set(true) end)
