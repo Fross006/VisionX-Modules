@@ -2684,37 +2684,9 @@ end
 ----------------------------------------------------------------
 local FILE = "VisionX_Combat.json"
 local saveQueued = false
-function Combat.save()
-    if saveQueued or type(writefile) ~= "function" then return end
-    saveQueued = true
-    task.delay(1, function()
-        saveQueued = false
-        local data = {}
-        for k, v in pairs(S) do
-            if k ~= "On" then data[k] = v end
-        end
-        local ok, json = pcall(function() return HttpService2:JSONEncode(data) end)
-        if ok then pcall(writefile, FILE, json) end
-    end)
-end
-function Combat.load()
-    if type(readfile) ~= "function" or type(isfile) ~= "function" then return end
-    local okf, exists = pcall(isfile, FILE)
-    if not okf or not exists then return end
-    local ok, data = pcall(function() return HttpService2:JSONDecode(readfile(FILE)) end)
-    if not ok or type(data) ~= "table" then return end
-    for k, v in pairs(data) do
-        if k ~= "On" and S[k] ~= nil and type(S[k]) == type(v) then
-            if type(v) == "table" then
-                for kk, vv in pairs(v) do
-                    if type(S[k][kk]) == type(vv) then S[k][kk] = vv end
-                end
-            else
-                S[k] = v
-            end
-        end
-    end
-end
+-- Sem salvamento automatico: as configuracoes so sao gravadas em arquivo pela aba Settings (configs do usuario)
+function Combat.save() end
+function Combat.load() end
 
 initEvents()
 Combat.load()
@@ -5471,38 +5443,9 @@ end
 ----------------------------------------------------------------
 local FILE = "VisionX_Visuals.json"
 local saveQueued = false
-function Visuals.save()
-    if saveQueued or type(writefile) ~= "function" then return end
-    saveQueued = true
-    task.delay(1, function()
-        saveQueued = false
-        local data = {}
-        for k, v in pairs(S) do
-            if k ~= "On" then data[k] = v end
-        end
-        local ok, json = pcall(function() return HttpService2:JSONEncode(data) end)
-        if ok then pcall(writefile, FILE, json) end
-    end)
-end
-function Visuals.load()
-    if type(readfile) ~= "function" or type(isfile) ~= "function" then return end
-    local okf, exists = pcall(isfile, FILE)
-    if not okf or not exists then return end
-    local ok, data = pcall(function() return HttpService2:JSONDecode(readfile(FILE)) end)
-    if not ok or type(data) ~= "table" then return end
-    for k, v in pairs(data) do
-        if k ~= "On" and S[k] ~= nil and type(S[k]) == type(v) then
-            if type(v) == "table" then
-                for kk, vv in pairs(v) do
-                    if S[k][kk] ~= nil and type(S[k][kk]) == type(vv) then S[k][kk] = vv end
-                end
-            else
-                S[k] = v
-            end
-        end
-    end
-    if not MODES[S.Mode] then S.Mode = "Outline" end
-end
+-- Sem salvamento automatico: as configuracoes so sao gravadas em arquivo pela aba Settings (configs do usuario)
+function Visuals.save() end
+function Visuals.load() end
 
 Visuals.load()
 end
@@ -6177,41 +6120,9 @@ end
 ----------------------------------------------------------------
 local FILE = "VisionX_Survivor.json"
 local saveQueued = false
-function Survivor.save()
-    if saveQueued or type(writefile) ~= "function" then return end
-    saveQueued = true
-    task.delay(1, function()
-        saveQueued = false
-        local data = {}
-        for k, v in pairs(S) do
-            local t = type(v)
-            if k ~= "On" and (t == "number" or t == "string" or t == "boolean" or t == "table") then
-                data[k] = v
-            end
-        end
-        local ok, json = pcall(function() return HttpService2:JSONEncode(data) end)
-        if ok then pcall(writefile, FILE, json) end
-    end)
-end
-
-function Survivor.load()
-    if type(readfile) ~= "function" or type(isfile) ~= "function" then return end
-    local okf, exists = pcall(isfile, FILE)
-    if not okf or not exists then return end
-    local ok, data = pcall(function() return HttpService2:JSONDecode(readfile(FILE)) end)
-    if not ok or type(data) ~= "table" then return end
-    for k, v in pairs(data) do
-        if k ~= "On" and S[k] ~= nil and type(S[k]) == type(v) then
-            if type(v) == "table" then
-                for kk, vv in pairs(v) do
-                    if type(S[k][kk]) == type(vv) then S[k][kk] = vv end
-                end
-            else
-                S[k] = v
-            end
-        end
-    end
-end
+-- Sem salvamento automatico: as configuracoes so sao gravadas em arquivo pela aba Settings (configs do usuario)
+function Survivor.save() end
+function Survivor.load() end
 
 ----------------------------------------------------------------
 -- Inicializa todos os modulos (um com erro nao derruba os outros)
@@ -11844,41 +11755,9 @@ end
 ----------------------------------------------------------------
 local FILE = "VisionX_Killer.json"
 local saveQueued = false
-function Killer.save()
-    if saveQueued or type(writefile) ~= "function" then return end
-    saveQueued = true
-    task.delay(1, function()
-        saveQueued = false
-        local data = {}
-        for k, v in pairs(S) do
-            local t = type(v)
-            if k ~= "On" and (t == "number" or t == "string" or t == "boolean" or t == "table") then
-                data[k] = v
-            end
-        end
-        local ok, json = pcall(function() return HttpService2:JSONEncode(data) end)
-        if ok then pcall(writefile, FILE, json) end
-    end)
-end
-
-function Killer.load()
-    if type(readfile) ~= "function" or type(isfile) ~= "function" then return end
-    local okf, exists = pcall(isfile, FILE)
-    if not okf or not exists then return end
-    local ok, data = pcall(function() return HttpService2:JSONDecode(readfile(FILE)) end)
-    if not ok or type(data) ~= "table" then return end
-    for k, v in pairs(data) do
-        if k ~= "On" and S[k] ~= nil and type(S[k]) == type(v) then
-            if type(v) == "table" then
-                for kk, vv in pairs(v) do
-                    if type(S[k][kk]) == type(vv) then S[k][kk] = vv end
-                end
-            else
-                S[k] = v
-            end
-        end
-    end
-end
+-- Sem salvamento automatico: as configuracoes so sao gravadas em arquivo pela aba Settings (configs do usuario)
+function Killer.save() end
+function Killer.load() end
 
 ----------------------------------------------------------------
 -- Inicializa todos os modulos (um com erro nao derruba os outros)
@@ -14741,41 +14620,9 @@ end
 ----------------------------------------------------------------
 local FILE = "VisionX_Misc.json"
 local saveQueued = false
-function Misc.save()
-    if saveQueued or type(writefile) ~= "function" then return end
-    saveQueued = true
-    task.delay(1, function()
-        saveQueued = false
-        local data = {}
-        for k, v in pairs(S) do
-            local t = type(v)
-            if k ~= "On" and (t == "number" or t == "string" or t == "boolean" or t == "table") then
-                data[k] = v
-            end
-        end
-        local ok, json = pcall(function() return HttpService2:JSONEncode(data) end)
-        if ok then pcall(writefile, FILE, json) end
-    end)
-end
-
-function Misc.load()
-    if type(readfile) ~= "function" or type(isfile) ~= "function" then return end
-    local okf, exists = pcall(isfile, FILE)
-    if not okf or not exists then return end
-    local ok, data = pcall(function() return HttpService2:JSONDecode(readfile(FILE)) end)
-    if not ok or type(data) ~= "table" then return end
-    for k, v in pairs(data) do
-        if k ~= "On" and S[k] ~= nil and type(S[k]) == type(v) then
-            if type(v) == "table" then
-                for kk, vv in pairs(v) do
-                    if type(S[k][kk]) == type(vv) then S[k][kk] = vv end
-                end
-            else
-                S[k] = v
-            end
-        end
-    end
-end
+-- Sem salvamento automatico: as configuracoes so sao gravadas em arquivo pela aba Settings (configs do usuario)
+function Misc.save() end
+function Misc.load() end
 
 ----------------------------------------------------------------
 -- Inicializa todos os modulos (um com erro nao derruba os outros)
